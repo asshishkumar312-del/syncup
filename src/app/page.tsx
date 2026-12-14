@@ -56,8 +56,8 @@ export default async function LandingPage() {
 
       {/* ------------------------------------------------------------ nav */}
       <header className="sticky top-0 z-50 border-b border-line/70 bg-paper/80 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-5">
-          <Link href="/" className="group flex items-center gap-2.5">
+        <div className="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4 sm:gap-6 sm:px-5">
+          <Link href="/" className="group flex shrink-0 items-center gap-2.5">
             <BrandMark size={34} className="transition-transform duration-200 group-hover:scale-105" />
             <span className="font-display text-[17.5px] font-bold tracking-tight">SyncSpace</span>
           </Link>
@@ -97,7 +97,7 @@ export default async function LandingPage() {
                 </a>
                 <a
                   href="#join"
-                  className="inline-flex items-center gap-2 rounded-xl bg-accent px-3.5 py-2 text-sm font-semibold text-white transition-all hover:brightness-110"
+                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-accent px-3 py-2 text-xs font-semibold text-white transition-all hover:brightness-110 sm:gap-2 sm:px-3.5 sm:text-sm"
                 >
                   <Icon name="bolt" className="h-4 w-4" />
                   Enter workspace
@@ -112,8 +112,8 @@ export default async function LandingPage() {
       <section className="relative overflow-hidden">
         <div className="bg-grid-paper pointer-events-none absolute inset-0 -z-20 opacity-65 [mask-image:radial-gradient(ellipse_at_top,black_40%,transparent_80%)]" />
         <div className="hero-aurora pointer-events-none absolute inset-0 -z-10 opacity-75" />
-        <div className="mx-auto grid max-w-6xl items-center gap-12 px-5 py-16 lg:grid-cols-[1.02fr_1fr] lg:gap-16 lg:py-24">
-          <div className="animate-rise">
+        <div className="mx-auto grid max-w-6xl items-center gap-10 px-4 py-12 sm:px-5 sm:py-16 lg:grid-cols-[1.02fr_1fr] lg:gap-16 lg:py-24">
+          <div className="animate-rise min-w-0">
             <div className="inline-flex items-center gap-2 rounded-full border border-accent/25 bg-surface/85 px-3.5 py-1 text-[11.5px] font-semibold uppercase tracking-[0.1em] text-accent-deep shadow-sm backdrop-blur">
               <span className="live-dot h-1.5 w-1.5 rounded-full bg-accent" />
               shared folders · live documents · honest links
@@ -151,7 +151,7 @@ export default async function LandingPage() {
               ))}
             </dl>
           </div>
-          <div className="animate-rise lg:pl-4" style={{ animationDelay: "120ms" }}>
+          <div className="animate-rise min-w-0 lg:pl-4" style={{ animationDelay: "120ms" }}>
             <LiveMock />
           </div>
         </div>
@@ -191,7 +191,7 @@ export default async function LandingPage() {
 
         <div className="mt-10 grid gap-5 lg:grid-cols-3">
           {/* folder tree — spans 2 */}
-          <div className="rounded-3xl border border-line bg-surface p-6 shadow-card ring-1 ring-black/[0.02] transition-shadow hover:shadow-lift lg:col-span-2">
+          <div className="min-w-0 rounded-3xl border border-line bg-surface p-5 shadow-card ring-1 ring-black/[0.02] transition-shadow hover:shadow-lift sm:p-6 lg:col-span-2">
             <div className="flex items-center justify-between">
               <h3 className="font-display text-base font-semibold text-ink">Nested folder tree</h3>
               <span className="rounded-full bg-paper-deep px-2 py-0.5 font-mono text-[10.5px] text-muted">
@@ -248,7 +248,7 @@ export default async function LandingPage() {
           </div>
 
           {/* presence */}
-          <div className="flex flex-col gap-5">
+          <div className="flex min-w-0 flex-col gap-5">
             <div className="flex-1 rounded-3xl border border-line bg-surface p-6 shadow-card transition-shadow hover:shadow-lift">
               <h3 className="font-display text-base font-semibold text-ink">Live presence</h3>
               <p className="mt-1.5 text-[13px] leading-relaxed text-muted">
@@ -340,7 +340,7 @@ export default async function LandingPage() {
       <section id="principles" className="scroll-mt-20 border-y border-line bg-paper-deep/50">
         <div className="mx-auto max-w-6xl px-5 py-20">
           <div className="grid gap-10 lg:grid-cols-[0.85fr_1.15fr]">
-            <div>
+            <div className="min-w-0">
               <p className="font-mono text-[11.5px] uppercase tracking-[0.16em] text-plum">
                 principles
               </p>
@@ -378,8 +378,8 @@ export default async function LandingPage() {
 
       {/* ------------------------------------------------------------ cta */}
       <section className="shell-glow relative overflow-hidden bg-shell text-shell-ink">
-        <div className="grain mx-auto grid max-w-6xl gap-10 px-5 py-24 lg:grid-cols-[1fr_auto] lg:items-center">
-          <div>
+        <div className="grain mx-auto grid max-w-6xl gap-10 px-4 py-16 sm:px-5 sm:py-24 lg:grid-cols-[1fr_auto] lg:items-center">
+          <div className="min-w-0">
             <h2 className="font-display text-[clamp(2rem,4vw,3rem)] font-extrabold leading-[1.02] tracking-tight">
               Your next document is
               <br />
@@ -390,7 +390,7 @@ export default async function LandingPage() {
               folders, three documents and a scratchpad.
             </p>
           </div>
-          <div className="w-full max-w-xl lg:justify-self-end">
+          <div className="w-full min-w-0 max-w-xl lg:justify-self-end">
             <JoinForm variant="band" currentUser={user} />
           </div>
         </div>

@@ -193,7 +193,7 @@ export function DashboardView({ view, initialQuery }: { view: View; initialQuery
               key={tab.id}
               href={tab.id === "all" ? "/app" : `/app?view=${tab.id}`}
               className={cn(
-                "-mb-px flex items-center gap-2 border-b-2 px-3 py-2.5 text-[13.5px] font-semibold transition-colors",
+                "-mb-px flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 py-2.5 text-[13.5px] font-semibold transition-colors",
                 active
                   ? "border-accent text-accent-deep"
                   : "border-transparent text-muted hover:text-ink",
@@ -214,7 +214,7 @@ export function DashboardView({ view, initialQuery }: { view: View; initialQuery
         <Button
           variant="ghost"
           icon="sparkle"
-          className="ml-auto mb-1.5"
+          className="ml-auto mb-1.5 shrink-0 whitespace-nowrap"
           onClick={() => router.push("/app?view=all")}
         >
           Reset filters
@@ -428,7 +428,7 @@ export function DashboardView({ view, initialQuery }: { view: View; initialQuery
         </div>
 
         {/* right rail */}
-        <aside className="space-y-5">
+        <aside className="min-w-0 space-y-5">
           <div className="rounded-2xl border border-line bg-surface p-4 shadow-card">
             <h3 className="flex items-center gap-2 font-display text-[14.5px] font-semibold text-ink">
               <Icon name="history" className="h-4 w-4 text-accent" />

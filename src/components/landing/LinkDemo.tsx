@@ -47,7 +47,7 @@ export function LinkDemo() {
 
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_1.05fr] lg:gap-10">
-      <div className="order-2 lg:order-1">
+      <div className="order-2 min-w-0 lg:order-1">
         <div className="inline-flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
           <Icon name="link" className="h-3.5 w-3.5 text-accent" />
           one resource, one link
@@ -109,7 +109,7 @@ export function LinkDemo() {
       </div>
 
       {/* interactive link card */}
-      <div className="order-1 lg:order-2">
+      <div className="order-1 min-w-0 lg:order-2">
         <div
           className={cn(
             "relative overflow-hidden rounded-2xl border bg-surface p-5 shadow-card transition-colors",

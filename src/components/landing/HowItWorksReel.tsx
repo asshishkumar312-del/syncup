@@ -69,7 +69,7 @@ export function HowItWorksReel() {
   return (
     <div className="mt-10 grid gap-7 lg:grid-cols-[0.9fr_1.1fr] lg:items-center">
       {/* -------------------------------------------------- interactive chapters */}
-      <div className="space-y-3">
+      <div className="min-w-0 space-y-3">
         {STEPS.map((step, index) => {
           const isCurrent = index === active;
           const isPast = index < active;
@@ -139,7 +139,7 @@ export function HowItWorksReel() {
       </div>
 
       {/* -------------------------------------------------- cinema video stage */}
-      <div className="relative">
+      <div className="relative min-w-0">
         <div className="absolute -inset-4 -z-10 rounded-[2.25rem] bg-gradient-to-br from-accent/15 via-transparent to-ember/15 blur-xl" />
 
         <div className="shell-glow overflow-hidden rounded-3xl border border-shell-line bg-shell text-shell-ink shadow-lift grain">
@@ -251,10 +251,10 @@ function SceneIdentity() {
         </span>
       </div>
 
-      <div className="rounded-2xl border border-shell-line bg-shell-soft/90 p-5">
+      <div className="rounded-2xl border border-shell-line bg-shell-soft/90 p-4 sm:p-5">
         <p className="text-[12px] font-medium text-shell-ink/65">Enter workspace</p>
-        <div className="mt-2.5 flex items-center gap-2">
-          <div className="flex flex-1 items-center gap-2 rounded-xl border border-accent/60 bg-shell px-3 py-2.5 text-[14px] font-medium text-shell-ink shadow-[0_0_0_3px_rgba(15,118,110,0.18)]">
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-accent/60 bg-shell px-3 py-2.5 text-[14px] font-medium text-shell-ink shadow-[0_0_0_3px_rgba(15,118,110,0.18)]">
             <Icon name="cursor" className="h-4 w-4 text-accent" />
             <span>Ari Salas</span>
             <span className="blink inline-block h-4 w-[2px] bg-accent" />

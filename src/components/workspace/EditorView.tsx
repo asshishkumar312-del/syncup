@@ -473,7 +473,7 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
             <Icon name="arrowLeft" className="h-4 w-4" />
           </Link>
 
-          <nav className="flex min-w-0 flex-1 items-center gap-1 font-mono text-[11px] text-muted">
+          <nav className="order-last flex w-full min-w-0 items-center gap-1 font-mono text-[11px] text-muted sm:order-none sm:w-auto sm:flex-1">
             <Link href="/app" className="shrink-0 transition-colors hover:text-ink">
               workspace
             </Link>
@@ -492,7 +492,7 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
             <span className="truncate text-ink-soft">{title}</span>
           </nav>
 
-          <div className="flex items-center gap-1.5">
+          <div className="ml-auto flex items-center gap-1.5 sm:ml-0">
             <span
               className={cn(
                 "hidden items-center gap-1.5 rounded-full border px-2 py-1 font-mono text-[10.5px] sm:inline-flex",
@@ -773,7 +773,7 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
           <main className="min-w-0 flex-1">
             <div className="relative overflow-hidden rounded-3xl border border-line bg-surface shadow-lift ring-1 ring-black/[0.025]">
               <div className={cn("h-0.5 w-full transition-opacity", saving || dirty ? "sync-bar opacity-100" : "bg-transparent opacity-0")} />
-              <div className="mx-auto max-w-3xl px-6 py-9 sm:px-14 sm:py-12">
+              <div className="mx-auto max-w-3xl px-5 py-6 sm:px-14 sm:py-12">
               <div
                 ref={bodyRef}
                 className="doc-body"
@@ -812,7 +812,7 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
                 dangerouslySetInnerHTML={initialMarkup}
               />
             </div>
-            <footer className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line-soft bg-paper/60 px-6 py-3 font-mono text-[10.5px] text-muted sm:px-14">
+            <footer className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line-soft bg-paper/60 px-5 py-3 font-mono text-[10.5px] text-muted sm:px-14">
               <span>{words} words</span>
               <span>~{readMins} min read</span>
               <span>{content.replace(/<[^>]*>/g, " ").trim().length} characters</span>

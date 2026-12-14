@@ -56,10 +56,10 @@ export default async function LandingPage() {
 
       {/* ------------------------------------------------------------ nav */}
       <header className="sticky top-0 z-50 border-b border-line/70 bg-paper/80 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4 sm:gap-6 sm:px-5">
-          <Link href="/" className="group flex shrink-0 items-center gap-2.5">
-            <BrandMark size={34} className="transition-transform duration-200 group-hover:scale-105" />
-            <span className="font-display text-[17.5px] font-bold tracking-tight">SyncSpace</span>
+        <div className="mx-auto flex h-16 max-w-6xl items-center gap-2 px-3 sm:gap-6 sm:px-5">
+          <Link href="/" className="group flex shrink-0 items-center gap-2">
+            <BrandMark size={32} className="transition-transform duration-200 group-hover:scale-105 sm:h-[34px] sm:w-[34px]" />
+            <span className="font-display text-[16px] font-bold tracking-tight sm:text-[17.5px]">SyncSpace</span>
           </Link>
           <nav className="ml-4 hidden items-center gap-1 md:flex">
             {[
@@ -77,15 +77,16 @@ export default async function LandingPage() {
               </a>
             ))}
           </nav>
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
             <ThemeToggle />
             {user ? (
               <Link
                 href="/app"
-                className="inline-flex items-center gap-2 rounded-xl border border-shell-line bg-shell px-3.5 py-2 text-sm font-semibold text-shell-ink transition-colors hover:bg-accent hover:text-white"
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-shell-line bg-shell px-2.5 py-2 text-xs font-semibold text-shell-ink transition-colors hover:bg-accent hover:text-white sm:gap-2 sm:px-3.5 sm:text-sm"
               >
                 <Icon name="arrowLeft" className="h-4 w-4 rotate-180" />
-                {user.name.split(" ")[0]}&apos;s workspace
+                <span className="sm:hidden">Workspace</span>
+                <span className="hidden sm:inline">{user.name.split(" ")[0]}&apos;s workspace</span>
               </Link>
             ) : (
               <>
@@ -97,10 +98,11 @@ export default async function LandingPage() {
                 </a>
                 <a
                   href="#join"
-                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-accent px-3 py-2 text-xs font-semibold text-white transition-all hover:brightness-110 sm:gap-2 sm:px-3.5 sm:text-sm"
+                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-accent px-2.5 py-2 text-xs font-semibold text-white transition-all hover:brightness-110 sm:gap-2 sm:px-3.5 sm:text-sm"
                 >
                   <Icon name="bolt" className="h-4 w-4" />
-                  Enter workspace
+                  <span className="sm:hidden">Start</span>
+                  <span className="hidden sm:inline">Enter workspace</span>
                 </a>
               </>
             )}
@@ -114,15 +116,15 @@ export default async function LandingPage() {
         <div className="hero-aurora pointer-events-none absolute inset-0 -z-10 opacity-75" />
         <div className="mx-auto grid max-w-6xl items-center gap-10 px-4 py-12 sm:px-5 sm:py-16 lg:grid-cols-[1.02fr_1fr] lg:gap-16 lg:py-24">
           <div className="animate-rise min-w-0">
-            <div className="inline-flex items-center gap-2 rounded-full border border-accent/25 bg-surface/85 px-3.5 py-1 text-[11.5px] font-semibold uppercase tracking-[0.1em] text-accent-deep shadow-sm backdrop-blur">
-              <span className="live-dot h-1.5 w-1.5 rounded-full bg-accent" />
-              shared folders · live documents · honest links
+            <div className="inline-flex max-w-full items-center gap-2 rounded-2xl border border-accent/25 bg-surface/85 px-3 py-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-accent-deep shadow-sm backdrop-blur sm:rounded-full sm:px-3.5 sm:text-[11.5px] sm:tracking-[0.1em]">
+              <span className="live-dot h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+              <span>shared folders · live documents · honest links</span>
             </div>
-            <h1 className="mt-5 font-display text-[clamp(2.65rem,5.7vw,4.35rem)] font-extrabold leading-[0.96] tracking-[-0.038em] text-ink">
+            <h1 className="mt-5 font-display text-[clamp(2.25rem,5.7vw,4.35rem)] font-extrabold leading-[0.98] tracking-[-0.038em] text-ink">
               A folder, a document,
               <br />
               and a link that
-              <span className="relative mx-2 inline-block">
+              <span className="relative ml-2 mr-0.5 inline-block">
                 <span className="relative z-10 bg-gradient-to-r from-accent-deep to-accent bg-clip-text italic text-transparent">
                   works
                 </span>

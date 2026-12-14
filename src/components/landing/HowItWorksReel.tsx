@@ -144,16 +144,16 @@ export function HowItWorksReel() {
 
         <div className="shell-glow overflow-hidden rounded-3xl border border-shell-line bg-shell text-shell-ink shadow-lift grain">
           {/* player top chrome */}
-          <div className="flex items-center gap-3 border-b border-shell-line bg-shell-soft/75 px-4 py-3">
-            <div className="flex gap-1.5">
+          <div className="flex flex-wrap items-center gap-2 border-b border-shell-line bg-shell-soft/75 px-3.5 py-3 sm:gap-3 sm:px-4">
+            <div className="hidden gap-1.5 sm:flex">
               <span className="h-2.5 w-2.5 rounded-full bg-[#d9604c]" />
               <span className="h-2.5 w-2.5 rounded-full bg-[#dda53f]" />
               <span className="h-2.5 w-2.5 rounded-full bg-[#6faa6a]" />
             </div>
 
-            <div className="flex items-center gap-2 rounded-lg border border-shell-line bg-shell px-2.5 py-1 font-mono text-[10.5px] text-shell-ink/75">
-              <span className="live-dot h-1.5 w-1.5 rounded-full bg-accent" />
-              <span>syncspace-demo.mp4</span>
+            <div className="flex min-w-0 items-center gap-2 rounded-lg border border-shell-line bg-shell px-2.5 py-1 font-mono text-[10.5px] text-shell-ink/75">
+              <span className="live-dot h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+              <span className="truncate">syncspace-demo.mp4</span>
             </div>
 
             <span className="ml-auto hidden rounded-md bg-shell px-2 py-0.5 font-mono text-[10px] text-accent sm:inline-block">

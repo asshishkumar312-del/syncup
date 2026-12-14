@@ -258,11 +258,33 @@ html.dark ::selection {
   text-indent: -1.75rem;
   margin-bottom: 0.4rem;
   color: var(--color-ink);
+  cursor: default;
 }
 
 .doc-body .task::first-letter {
   color: var(--color-accent);
-  font-size: 1.1em;
+  font-size: 1.15em;
+  cursor: pointer;
+}
+
+.doc-body .task.task-done {
+  color: var(--color-muted);
+  text-decoration: line-through;
+}
+
+@keyframes typing-dot {
+  0%, 80%, 100% {
+    transform: translateY(0);
+    opacity: 0.4;
+  }
+  40% {
+    transform: translateY(-3px);
+    opacity: 1;
+  }
+}
+
+.typing-dot {
+  animation: typing-dot 1.2s ease-in-out infinite;
 }
 
 /* ---------- Motion ---------- */

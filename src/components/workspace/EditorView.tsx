@@ -16,6 +16,7 @@ import {
 } from "@/components/workspace/EditorPanels";
 import { useWorkspace } from "@/components/workspace/context";
 import { cn, htmlToMarkdown, relativeTime, wordCount } from "@/lib/util";
+import { getSelectionToolbarRect, handleChecklistClick, tryMarkdownShortcut } from "@/lib/editorHelpers";
 import { toast } from "@/lib/toast";
 
 export type EditorBundle = {
@@ -92,6 +93,7 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
   const [focusMode, setFocusMode] = useState(false);
   const [slashMenu, setSlashMenu] = useState<{ top: number; left: number } | null>(null);
   const [slashIndex, setSlashIndex] = useState(0);
+  const [selectionMenu, setSelectionMenu] = useState<{ top: number; left: number } | null>(null);
   const slashTarget = useRef<{ node: Text; offset: number } | null>(null);
   const railRef = useRef<HTMLElement>(null);
 
@@ -189,9 +191,19 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
   /* ------------------------------------------------------ autosave */
   useEffect(() => {
     if (!dirty) return;
-    const timer = setTimeout(() => void save(false), 900);
+    const timer = setTimeout(() => void save(false), 450);
     return () => clearTimeout(timer);
   }, [dirty, content, title, save]);
+
+  /* immediate typing signal when user starts typing */
+  useEffect(() => {
+    if (!typing) return;
+    void fetch(`/api/documents/${documentId}/presence`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ isTyping: true }),
+    }).catch(() => {});
+  }, [typing, documentId]);
 
   /* ------------------------------------------------------ presence + remote poll */
 
@@ -231,7 +243,8 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
             null;
           if (!state.current.dirty) {
             await pullRemote();
-            toast.show(`${who ?? "Someone"} saved a newer version — pulled it in.`);
+            setPulse(true);
+            setTimeout(() => setPulse(false), 1200);
           } else {
             setConflict({ at: payload.document.updatedAt, who });
           }
@@ -242,7 +255,7 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
     };
 
     void tick();
-    const interval = setInterval(() => void tick(), 1500);
+    const interval = setInterval(() => void tick(), 1000);
     return () => {
       alive = false;
       clearInterval(interval);
@@ -550,11 +563,20 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
             {others.length > 0 && (
               <div className="flex items-center gap-1.5 rounded-full border border-line bg-surface px-2 py-1">
                 <AvatarStack people={others} size={22} max={3} />
-                <span className="font-mono text-[10px] text-muted">
-                  {others.filter((editor) => editor.isTyping).length > 0
-                    ? "typing"
-                    : `${others.length} here`}
-                </span>
+                {others.some((editor) => editor.isTyping) ? (
+                  <span className="flex items-center gap-1 font-mono text-[10px] text-ember">
+                    <span className="max-w-[5.5rem] truncate">
+                      {others.find((editor) => editor.isTyping)?.name.split(" ")[0]}
+                    </span>
+                    <span className="inline-flex items-center gap-0.5">
+                      <span className="typing-dot h-1 w-1 rounded-full bg-ember" />
+                      <span className="typing-dot h-1 w-1 rounded-full bg-ember" style={{ animationDelay: "0.18s" }} />
+                      <span className="typing-dot h-1 w-1 rounded-full bg-ember" style={{ animationDelay: "0.36s" }} />
+                    </span>
+                  </span>
+                ) : (
+                  <span className="font-mono text-[10px] text-muted">{others.length} here</span>
+                )}
               </div>
             )}
 
@@ -782,26 +804,71 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
                 role="textbox"
                 aria-multiline="true"
                 aria-label="Document body"
-                data-placeholder="Start writing — type / for blocks, everything saves itself."
-                onInput={syncFromDom}
+                data-placeholder="Start writing — type / for blocks or # for headings…"
+                onInput={() => {
+                  const el = bodyRef.current;
+                  if (el && tryMarkdownShortcut(el, exec)) return;
+                  syncFromDom();
+                }}
+                onClick={(event) => handleChecklistClick(event, syncFromDom)}
+                onMouseUp={() => {
+                  const el = bodyRef.current;
+                  if (el) setSelectionMenu(getSelectionToolbarRect(el));
+                }}
+                onKeyUp={() => {
+                  const el = bodyRef.current;
+                  if (el) setSelectionMenu(getSelectionToolbarRect(el));
+                }}
                 onKeyDown={(event) => {
-                  if (!slashMenu) return;
-                  if (event.key === "ArrowDown") {
+                  if (slashMenu) {
+                    if (event.key === "ArrowDown") {
+                      event.preventDefault();
+                      setSlashIndex((i) => (i + 1) % SLASH_COMMANDS.length);
+                      return;
+                    }
+                    if (event.key === "ArrowUp") {
+                      event.preventDefault();
+                      setSlashIndex((i) => (i - 1 + SLASH_COMMANDS.length) % SLASH_COMMANDS.length);
+                      return;
+                    }
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      applySlashCommand(SLASH_COMMANDS[slashIndex]);
+                      return;
+                    }
+                    if (event.key === "Escape") {
+                      event.preventDefault();
+                      setSlashMenu(null);
+                      return;
+                    }
+                  }
+                  if (event.key === "Tab") {
                     event.preventDefault();
-                    setSlashIndex((i) => (i + 1) % SLASH_COMMANDS.length);
-                  } else if (event.key === "ArrowUp") {
-                    event.preventDefault();
-                    setSlashIndex((i) => (i - 1 + SLASH_COMMANDS.length) % SLASH_COMMANDS.length);
-                  } else if (event.key === "Enter") {
-                    event.preventDefault();
-                    applySlashCommand(SLASH_COMMANDS[slashIndex]);
-                  } else if (event.key === "Escape") {
-                    event.preventDefault();
-                    setSlashMenu(null);
+                    const sel = window.getSelection();
+                    const inList = sel?.anchorNode?.parentElement?.closest("li");
+                    if (inList) {
+                      exec(event.shiftKey ? "outdent" : "indent");
+                    } else if (!event.shiftKey) {
+                      document.execCommand("insertText", false, "  ");
+                      syncFromDom();
+                    }
+                    return;
+                  }
+                  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+                    const sel = window.getSelection();
+                    if (sel && !sel.isCollapsed && sel.toString().trim()) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      setSelectionMenu(null);
+                      openLinkPrompt();
+                    }
                   }
                 }}
                 onBlur={() => {
-                  setTimeout(() => setSlashMenu(null), 150);
+                  setTimeout(() => {
+                    setSlashMenu(null);
+                    setSelectionMenu(null);
+                  }, 150);
                   if (dirty) void save(false);
                 }}
                 onPaste={(event) => {
@@ -997,6 +1064,50 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
         )}
       </div>
       </div>
+
+      {selectionMenu && (
+        <div
+          className="animate-rise fixed z-[75] flex -translate-x-1/2 items-center gap-0.5 rounded-xl border border-shell-line bg-shell p-1 text-shell-ink shadow-lift"
+          style={{ top: selectionMenu.top, left: selectionMenu.left }}
+        >
+          {(
+            [
+              { icon: "bold" as const, cmd: "bold", label: "Bold" },
+              { icon: "italic" as const, cmd: "italic", label: "Italic" },
+              { icon: "underline" as const, cmd: "underline", label: "Underline" },
+              { icon: "strike" as const, cmd: "strikeThrough", label: "Strikethrough" },
+            ]
+          ).map((btn) => (
+            <button
+              key={btn.cmd}
+              type="button"
+              aria-label={btn.label}
+              title={btn.label}
+              onMouseDown={(event) => {
+                event.preventDefault();
+                exec(btn.cmd);
+              }}
+              className="grid h-7 w-7 place-items-center rounded-lg text-shell-ink/80 transition-colors hover:bg-shell-soft hover:text-shell-ink"
+            >
+              <Icon name={btn.icon} className="h-3.5 w-3.5" />
+            </button>
+          ))}
+          <span className="mx-0.5 h-4 w-px bg-shell-line" />
+          <button
+            type="button"
+            aria-label="Insert link"
+            title="Insert link (⌘K)"
+            onMouseDown={(event) => {
+              event.preventDefault();
+              setSelectionMenu(null);
+              openLinkPrompt();
+            }}
+            className="grid h-7 w-7 place-items-center rounded-lg text-accent transition-colors hover:bg-shell-soft"
+          >
+            <Icon name="inlineLink" className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       {slashMenu && (
         <div

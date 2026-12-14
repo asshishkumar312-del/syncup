@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BrandMark } from "@/components/BrandMark";
 import { Icon } from "@/components/icons";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { Avatar, AvatarStack, Button, Spinner, Toaster } from "@/components/ui";
 import { EditorToolbar } from "@/components/workspace/EditorToolbar";
 import { AVATAR_COLORS, cn, colorForName, initials, relativeTime, wordCount } from "@/lib/util";
+import { getSelectionToolbarRect, handleChecklistClick, tryMarkdownShortcut } from "@/lib/editorHelpers";
 import { toast } from "@/lib/toast";
 
 const GUEST_KEY = "syncspace_guest";
@@ -70,6 +72,7 @@ export function SharedDocView({
   const [editors, setEditors] = useState<Array<{ id: string; name: string; color: string; isTyping: boolean }>>([]);
   const [typing, setTyping] = useState(false);
   const [conflict, setConflict] = useState(false);
+  const [selectionMenu, setSelectionMenu] = useState<{ top: number; left: number } | null>(null);
 
   const [initialHtml] = useState(doc.content);
   const initialMarkup = useMemo(() => ({ __html: initialHtml }), [initialHtml]);
@@ -145,9 +148,23 @@ export function SharedDocView({
 
   useEffect(() => {
     if (!dirty || !editable) return;
-    const timer = setTimeout(() => void save(false), 900);
+    const timer = setTimeout(() => void save(false), 450);
     return () => clearTimeout(timer);
   }, [dirty, content, title, save, editable]);
+
+  useEffect(() => {
+    if (!typing || !editable) return;
+    void fetch(`/api/public/${token}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        guestId: guest?.id,
+        guestName: guest?.name,
+        guestColor: guest?.color,
+        isTyping: true,
+      }),
+    }).catch(() => {});
+  }, [typing, editable, token, guest?.id, guest?.name, guest?.color]);
 
   /* presence + remote changes */
   useEffect(() => {
@@ -192,7 +209,7 @@ export function SharedDocView({
       }
     };
     void tick();
-    const interval = setInterval(() => void tick(), 1600);
+    const interval = setInterval(() => void tick(), 1000);
     return () => {
       alive = false;
       clearInterval(interval);
@@ -273,13 +290,23 @@ export function SharedDocView({
             shared by {sharedBy} · can {permission}
           </span>
 
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <ThemeToggle />
             {others.length > 0 && (
               <span className="flex items-center gap-1.5 rounded-full border border-line bg-surface px-2 py-1">
                 <AvatarStack people={others} size={20} max={3} />
-                <span className="font-mono text-[10px] text-muted">
-                  {others.filter((editor) => editor.isTyping).length > 0 ? "typing" : `${others.length} here`}
-                </span>
+                {others.some((editor) => editor.isTyping) ? (
+                  <span className="flex items-center gap-1 font-mono text-[10px] text-ember">
+                    <span>{others.find((editor) => editor.isTyping)?.name.split(" ")[0]}</span>
+                    <span className="inline-flex items-center gap-0.5">
+                      <span className="typing-dot h-1 w-1 rounded-full bg-ember" />
+                      <span className="typing-dot h-1 w-1 rounded-full bg-ember" style={{ animationDelay: "0.18s" }} />
+                      <span className="typing-dot h-1 w-1 rounded-full bg-ember" style={{ animationDelay: "0.36s" }} />
+                    </span>
+                  </span>
+                ) : (
+                  <span className="font-mono text-[10px] text-muted">{others.length} here</span>
+                )}
               </span>
             )}
             {editable && (
@@ -357,13 +384,62 @@ export function SharedDocView({
           <div className={cn("h-0.5 w-full transition-opacity", editable && (saving || dirty) ? "sync-bar opacity-100" : "bg-transparent opacity-0")} />
           <div
             ref={bodyRef}
-            className={cn("doc-body px-6 py-9 sm:px-12 sm:py-11", !editable && "cursor-default")}
+            className={cn("doc-body px-5 py-7 sm:px-12 sm:py-11", !editable && "cursor-default")}
             contentEditable={editable}
             suppressContentEditableWarning
             role={editable ? "textbox" : undefined}
             aria-multiline={editable || undefined}
-            onInput={editable ? syncFromDom : undefined}
-            onBlur={editable && dirty ? () => void save(false) : undefined}
+            onInput={
+              editable
+                ? () => {
+                    const el = bodyRef.current;
+                    if (el && tryMarkdownShortcut(el, exec)) return;
+                    syncFromDom();
+                  }
+                : undefined
+            }
+            onClick={editable ? (event) => handleChecklistClick(event, syncFromDom) : undefined}
+            onMouseUp={
+              editable
+                ? () => {
+                    const el = bodyRef.current;
+                    if (el) setSelectionMenu(getSelectionToolbarRect(el));
+                  }
+                : undefined
+            }
+            onKeyUp={
+              editable
+                ? () => {
+                    const el = bodyRef.current;
+                    if (el) setSelectionMenu(getSelectionToolbarRect(el));
+                  }
+                : undefined
+            }
+            onKeyDown={
+              editable
+                ? (event) => {
+                    if (event.key === "Tab") {
+                      event.preventDefault();
+                      const sel = window.getSelection();
+                      const inList = sel?.anchorNode?.parentElement?.closest("li");
+                      if (inList) {
+                        exec(event.shiftKey ? "outdent" : "indent");
+                      } else if (!event.shiftKey) {
+                        document.execCommand("insertText", false, "  ");
+                        syncFromDom();
+                      }
+                    }
+                  }
+                : undefined
+            }
+            onBlur={
+              editable
+                ? () => {
+                    setTimeout(() => setSelectionMenu(null), 150);
+                    if (dirty) void save(false);
+                  }
+                : undefined
+            }
             dangerouslySetInnerHTML={initialMarkup}
           />
           <footer className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line-soft bg-paper/50 px-6 py-3 font-mono text-[10.5px] text-muted sm:px-10">
@@ -387,6 +463,35 @@ export function SharedDocView({
           </span>
         </div>
       </main>
+      {editable && selectionMenu && (
+        <div
+          className="animate-rise fixed z-[75] flex -translate-x-1/2 items-center gap-0.5 rounded-xl border border-shell-line bg-shell p-1 text-shell-ink shadow-lift"
+          style={{ top: selectionMenu.top, left: selectionMenu.left }}
+        >
+          {(
+            [
+              { icon: "bold" as const, cmd: "bold", label: "Bold" },
+              { icon: "italic" as const, cmd: "italic", label: "Italic" },
+              { icon: "underline" as const, cmd: "underline", label: "Underline" },
+              { icon: "strike" as const, cmd: "strikeThrough", label: "Strikethrough" },
+            ]
+          ).map((btn) => (
+            <button
+              key={btn.cmd}
+              type="button"
+              aria-label={btn.label}
+              title={btn.label}
+              onMouseDown={(event) => {
+                event.preventDefault();
+                exec(btn.cmd);
+              }}
+              className="grid h-7 w-7 place-items-center rounded-lg text-shell-ink/80 transition-colors hover:bg-shell-soft hover:text-shell-ink"
+            >
+              <Icon name={btn.icon} className="h-3.5 w-3.5" />
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

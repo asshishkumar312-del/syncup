@@ -38,8 +38,8 @@ export function JoinForm({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ name: trimmed, color: chosenColor }),
       });
-      const data = (await response.json()) as { error?: string };
-      if (!response.ok) throw new Error(data.error ?? "Could not start the workspace.");
+      const data = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(data.error ?? `Request failed (${response.status}).`);
       toast.success(`Workspace ready — welcome, ${trimmed}.`);
       router.push("/app");
       router.refresh();

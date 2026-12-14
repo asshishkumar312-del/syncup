@@ -7,7 +7,8 @@ const globalForDb = globalThis as typeof globalThis & {
 };
 
 function createPool(): Pool {
-  const databaseUrl = process.env.DATABASE_URL;
+  const rawUrl = process.env.DATABASE_URL;
+  const databaseUrl = rawUrl?.trim().replace(/^["']|["']$/g, "");
   if (!databaseUrl) {
     throw new Error("DATABASE_URL is required");
   }

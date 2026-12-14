@@ -70,93 +70,98 @@ const ENG_DOC = `<h1>Engineering onboarding</h1>
 </ol>`;
 
 export async function POST(request: Request) {
-  let payload: { name?: unknown; color?: unknown } = {};
   try {
-    payload = (await request.json()) as { name?: unknown; color?: unknown };
-  } catch {
-    payload = {};
+    let payload: { name?: unknown; color?: unknown } = {};
+    try {
+      payload = (await request.json()) as { name?: unknown; color?: unknown };
+    } catch {
+      payload = {};
+    }
+
+    const rawName = typeof payload.name === "string" ? payload.name.trim() : "";
+    if (rawName.length < 2) {
+      return fail("Pick a display name with at least 2 characters.", 422);
+    }
+
+    const name = rawName.slice(0, 40);
+    const color =
+      typeof payload.color === "string" && /^#[0-9a-fA-F]{6}$/.test(payload.color)
+        ? payload.color
+        : colorForName(name);
+
+    const inserted = await db.insert(users).values({ name, color }).returning();
+    const user = inserted[0];
+
+    const seededFolders = await db
+      .insert(folders)
+      .values([
+        { name: "Product", ownerId: user.id, parentId: null },
+        { name: "Engineering", ownerId: user.id, parentId: null },
+        { name: "Go-to-market", ownerId: user.id, parentId: null },
+      ])
+      .returning();
+
+    const product = seededFolders.find((f) => f.name === "Product")!;
+    const engineering = seededFolders.find((f) => f.name === "Engineering")!;
+
+    await db.insert(folders).values([
+      { name: "Specs", ownerId: user.id, parentId: product.id },
+      { name: "Research", ownerId: user.id, parentId: product.id },
+      { name: "Runbooks", ownerId: user.id, parentId: engineering.id },
+    ]);
+
+    const created = await db
+      .insert(documents)
+      .values([
+        {
+          title: "Welcome to SyncSpace",
+          content: WELCOME_DOC,
+          folderId: product.id,
+          ownerId: user.id,
+          starred: true,
+          updatedById: user.id,
+        },
+        {
+          title: "Q3 Launch Plan",
+          content: LAUNCH_DOC,
+          folderId: seededFolders.find((f) => f.name === "Go-to-market")!.id,
+          ownerId: user.id,
+          updatedById: user.id,
+        },
+        {
+          title: "Engineering onboarding",
+          content: ENG_DOC,
+          folderId: engineering.id,
+          ownerId: user.id,
+          updatedById: user.id,
+        },
+        {
+          title: "Scratchpad",
+          content: "<p>Drop loose thoughts here before they become a document.</p>",
+          folderId: null,
+          ownerId: user.id,
+          updatedById: user.id,
+        },
+      ])
+      .returning();
+
+    await db.insert(revisions).values(
+      created.map((doc) => ({
+        documentId: doc.id,
+        title: doc.title,
+        content: doc.content,
+        authorId: user.id,
+        authorName: user.name,
+        label: "created",
+      })),
+    );
+
+    await writeSessionCookie({ id: user.id, name: user.name, color: user.color });
+    return ok({ user: { id: user.id, name: user.name, color: user.color } }, 201);
+  } catch (error) {
+    console.error("POST /api/session failed:", error);
+    return fail("Could not connect to the database. Check DATABASE_URL configuration.", 500);
   }
-
-  const rawName = typeof payload.name === "string" ? payload.name.trim() : "";
-  if (rawName.length < 2) {
-    return fail("Pick a display name with at least 2 characters.", 422);
-  }
-
-  const name = rawName.slice(0, 40);
-  const color =
-    typeof payload.color === "string" && /^#[0-9a-fA-F]{6}$/.test(payload.color)
-      ? payload.color
-      : colorForName(name);
-
-  const inserted = await db.insert(users).values({ name, color }).returning();
-  const user = inserted[0];
-
-  const seededFolders = await db
-    .insert(folders)
-    .values([
-      { name: "Product", ownerId: user.id, parentId: null },
-      { name: "Engineering", ownerId: user.id, parentId: null },
-      { name: "Go-to-market", ownerId: user.id, parentId: null },
-    ])
-    .returning();
-
-  const product = seededFolders.find((f) => f.name === "Product")!;
-  const engineering = seededFolders.find((f) => f.name === "Engineering")!;
-
-  await db.insert(folders).values([
-    { name: "Specs", ownerId: user.id, parentId: product.id },
-    { name: "Research", ownerId: user.id, parentId: product.id },
-    { name: "Runbooks", ownerId: user.id, parentId: engineering.id },
-  ]);
-
-  const created = await db
-    .insert(documents)
-    .values([
-      {
-        title: "Welcome to SyncSpace",
-        content: WELCOME_DOC,
-        folderId: product.id,
-        ownerId: user.id,
-        starred: true,
-        updatedById: user.id,
-      },
-      {
-        title: "Q3 Launch Plan",
-        content: LAUNCH_DOC,
-        folderId: seededFolders.find((f) => f.name === "Go-to-market")!.id,
-        ownerId: user.id,
-        updatedById: user.id,
-      },
-      {
-        title: "Engineering onboarding",
-        content: ENG_DOC,
-        folderId: engineering.id,
-        ownerId: user.id,
-        updatedById: user.id,
-      },
-      {
-        title: "Scratchpad",
-        content: "<p>Drop loose thoughts here before they become a document.</p>",
-        folderId: null,
-        ownerId: user.id,
-        updatedById: user.id,
-      },
-    ])
-    .returning();
-
-  await db.insert(revisions).values(
-    created.map((doc) => ({
-      documentId: doc.id,
-      title: doc.title,
-      content: doc.content,
-      authorId: user.id,
-      authorName: user.name,
-      label: "created",
-    })),
-  );
-
-  await writeSessionCookie({ id: user.id, name: user.name, color: user.color });
-  return ok({ user: { id: user.id, name: user.name, color: user.color } }, 201);
 }
 
 export async function GET() {

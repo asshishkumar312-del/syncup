@@ -3,8 +3,19 @@
 import { useState } from "react";
 import { BrandMark } from "@/components/BrandMark";
 import { Icon } from "@/components/icons";
-import { Avatar, Toaster } from "@/components/ui";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { Avatar, Button, Spinner, Toaster } from "@/components/ui";
+import { toast } from "@/lib/toast";
 import { cn, docGlyph, relativeTime } from "@/lib/util";
+
+type FolderDocItem = {
+  id: string;
+  title: string;
+  content: string;
+  revision: number;
+  updatedAt: string;
+  starred: boolean;
+};
 
 export function SharedFolderView({
   token,
@@ -12,23 +23,22 @@ export function SharedFolderView({
   permission,
   sharedBy,
   views,
-  documents,
+  documents: initialDocs,
 }: {
   token: string;
   folderName: string;
   permission: "view" | "edit";
   sharedBy: string;
   views: number;
-  documents: Array<{
-    id: string;
-    title: string;
-    content: string;
-    revision: number;
-    updatedAt: string;
-    starred: boolean;
-  }>;
+  documents: FolderDocItem[];
 }) {
-  const [openId, setOpenId] = useState<string | null>(documents[0]?.id ?? null);
+  const editable = permission === "edit";
+  const [docs, setDocs] = useState<FolderDocItem[]>(initialDocs);
+  const [openId, setOpenId] = useState<string | null>(initialDocs[0]?.id ?? null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editText, setEditText] = useState("");
+  const [savingId, setSavingId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
   async function copyLink() {
@@ -41,11 +51,65 @@ export function SharedFolderView({
     }
   }
 
+  function startEdit(doc: FolderDocItem) {
+    setEditingId(doc.id);
+    setEditTitle(doc.title);
+    setEditText(doc.content.replace(/<[^>]*>/g, "\n").replace(/\n{2,}/g, "\n").trim());
+  }
+
+  async function saveDoc(doc: FolderDocItem) {
+    setSavingId(doc.id);
+    try {
+      const html = editText
+        .split(/\n+/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map((line) => `<p>${line.replace(/</g, "&lt;").replace(/>/g, "&gt;")}</p>`)
+        .join("") || "<p></p>";
+
+      const response = await fetch(`/api/public/${token}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          documentId: doc.id,
+          title: editTitle,
+          content: html,
+          baseRevision: doc.revision,
+          guestName: "Folder guest",
+        }),
+      });
+      if (!response.ok) {
+        toast.danger("Could not save changes.");
+        return;
+      }
+      const payload = (await response.json()) as {
+        document: { id: string; title: string; content: string; revision: number; updatedAt: string };
+      };
+      setDocs((prev) =>
+        prev.map((d) =>
+          d.id === doc.id
+            ? {
+                ...d,
+                title: payload.document.title,
+                content: payload.document.content,
+                revision: payload.document.revision,
+                updatedAt: payload.document.updatedAt,
+              }
+            : d,
+        ),
+      );
+      setEditingId(null);
+      toast.success("Document saved.");
+    } finally {
+      setSavingId(null);
+    }
+  }
+
   return (
-    <div className="min-h-screen bg-paper">
+    <div className="bg-dot-paper min-h-screen bg-paper">
       <Toaster />
 
-      <header className="sticky top-0 z-30 border-b border-line bg-paper/92 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-line/80 bg-paper/88 backdrop-blur-xl">
         <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-3 px-4 py-3 sm:px-6">
           <span className="flex items-center gap-2">
             <BrandMark size={32} />
@@ -56,8 +120,9 @@ export function SharedFolderView({
             shared folder · can {permission}
           </span>
           <div className="ml-auto flex items-center gap-2">
+            <ThemeToggle />
             <span className="hidden font-mono text-[10.5px] text-muted sm:block">
-              {views} opens · {documents.length} docs
+              {views} opens · {docs.length} docs
             </span>
             <button
               type="button"
@@ -81,21 +146,22 @@ export function SharedFolderView({
               {folderName}
             </h1>
             <p className="mt-1.5 font-mono text-[11px] text-muted">
-              shared by {sharedBy} · {documents.length} document{documents.length === 1 ? "" : "s"} ·{" "}
-              {permission === "edit" ? "guests can edit" : "read-only"}
+              shared by {sharedBy} · {docs.length} document{docs.length === 1 ? "" : "s"} ·{" "}
+              {editable ? "guests can edit" : "read-only"}
             </p>
           </div>
           <Avatar name={sharedBy} color="#0f766e" size={36} title={`Shared by ${sharedBy}`} />
         </div>
 
-        {documents.length === 0 ? (
+        {docs.length === 0 ? (
           <p className="mt-8 rounded-2xl border border-dashed border-line bg-surface/70 px-5 py-10 text-center text-[13.5px] text-muted">
             This folder is empty right now. Documents added by the owner appear here on refresh.
           </p>
         ) : (
           <ul className="mt-8 space-y-3">
-            {documents.map((doc) => {
+            {docs.map((doc) => {
               const open = openId === doc.id;
+              const isEditing = editingId === doc.id;
               return (
                 <li
                   key={doc.id}
@@ -134,10 +200,49 @@ export function SharedFolderView({
 
                   {open && (
                     <div className="animate-fade border-t border-line-soft px-4 py-5 sm:px-6">
-                      <div
-                        className="doc-body max-h-[26rem] overflow-y-auto pr-1 text-[14px]"
-                        dangerouslySetInnerHTML={{ __html: doc.content }}
-                      />
+                      {isEditing ? (
+                        <div className="space-y-3">
+                          <input
+                            type="text"
+                            value={editTitle}
+                            onChange={(e) => setEditTitle(e.target.value)}
+                            className="w-full rounded-xl border border-line bg-paper px-3 py-2 font-display text-lg font-bold text-ink outline-none focus:border-accent"
+                          />
+                          <textarea
+                            value={editText}
+                            onChange={(e) => setEditText(e.target.value)}
+                            rows={6}
+                            className="w-full rounded-xl border border-line bg-paper px-3 py-2 text-[14px] leading-relaxed text-ink outline-none focus:border-accent"
+                          />
+                          <div className="flex justify-end gap-2">
+                            <Button variant="ghost" onClick={() => setEditingId(null)}>
+                              Cancel
+                            </Button>
+                            <Button
+                              variant="primary"
+                              disabled={savingId === doc.id}
+                              onClick={() => void saveDoc(doc)}
+                            >
+                              {savingId === doc.id && <Spinner />}
+                              Save changes
+                            </Button>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <div
+                            className="doc-body max-h-[26rem] overflow-y-auto pr-1 text-[14px]"
+                            dangerouslySetInnerHTML={{ __html: doc.content }}
+                          />
+                          {editable && (
+                            <div className="mt-4 flex justify-end border-t border-line-soft pt-3">
+                              <Button variant="outline" icon="pencil" onClick={() => startEdit(doc)}>
+                                Edit document
+                              </Button>
+                            </div>
+                          )}
+                        </>
+                      )}
                     </div>
                   )}
                 </li>

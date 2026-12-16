@@ -1,6 +1,6 @@
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { comments, documents, folders, revisions, shareLinks } from "@/db/schema";
+import { comments, documentLikes, documents, folders, revisions, shareLinks } from "@/db/schema";
 
 export type FolderRow = typeof folders.$inferSelect;
 export type DocumentRow = typeof documents.$inferSelect;
@@ -19,6 +19,7 @@ export type DocSummary = {
   updatedById: string | null;
   preview: string;
   words: number;
+  likeCount: number;
 };
 
 export type FolderSummary = {
@@ -33,7 +34,7 @@ export type FolderSummary = {
   childCount: number;
 };
 
-function serializeDoc(row: DocumentRow): DocSummary {
+function serializeDoc(row: DocumentRow, likeCount = 0): DocSummary {
   const text = row.content ?? "";
   const plain = text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
   return {
@@ -48,6 +49,7 @@ function serializeDoc(row: DocumentRow): DocSummary {
     updatedById: row.updatedById,
     preview: plain.length > 150 ? `${plain.slice(0, 150)}…` : plain || "Empty document — start writing.",
     words: plain ? plain.split(/\s+/).length : 0,
+    likeCount,
   };
 }
 
@@ -61,6 +63,7 @@ export async function listFolders(ownerId: string): Promise<FolderSummary[]> {
   const counts = await db
     .select({ folderId: documents.folderId, count: sql<number>`count(*)::int` })
     .from(documents)
+    .where(eq(documents.ownerId, ownerId))
     .groupBy(documents.folderId);
 
   const countMap = new Map(counts.map((c) => [c.folderId, Number(c.count)]));
@@ -99,7 +102,35 @@ export async function listDocuments(ownerId: string): Promise<DocSummary[]> {
     .from(documents)
     .where(eq(documents.ownerId, ownerId))
     .orderBy(desc(documents.updatedAt));
-  return rows.map(serializeDoc);
+  if (rows.length === 0) return [];
+  const docIds = rows.map((r) => r.id);
+  const likeRows = await db
+    .select({ documentId: documentLikes.documentId, count: sql<number>`count(*)::int` })
+    .from(documentLikes)
+    .where(inArray(documentLikes.documentId, docIds))
+    .groupBy(documentLikes.documentId);
+  const likeMap = new Map(likeRows.map((l) => [l.documentId, Number(l.count)]));
+  return rows.map((r) => serializeDoc(r, likeMap.get(r.id) ?? 0));
+}
+
+export async function getLikeSummary(documentId: string, actorKey?: string | null) {
+  const [countRows, mineRows] = await Promise.all([
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(documentLikes)
+      .where(eq(documentLikes.documentId, documentId)),
+    actorKey
+      ? db
+          .select({ id: documentLikes.id })
+          .from(documentLikes)
+          .where(and(eq(documentLikes.documentId, documentId), eq(documentLikes.actorKey, actorKey)))
+          .limit(1)
+      : Promise.resolve([]),
+  ]);
+  return {
+    likeCount: Number(countRows[0]?.count ?? 0),
+    liked: Boolean(mineRows[0]),
+  };
 }
 
 export async function getFolder(folderId: string, ownerId: string) {

@@ -1,7 +1,8 @@
-import { and, desc, eq, gt, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { documents, folders, presence, revisions, shareLinks } from "@/db/schema";
+import { comments, documentLikes, documents, folders, presence, revisions, shareLinks } from "@/db/schema";
 import { fail, ok } from "@/lib/api";
+import { getLikeSummary } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
 
@@ -30,15 +31,38 @@ async function editorsFor(documentId: string) {
   }));
 }
 
-export async function GET(_request: Request, ctx: { params: Promise<{ token: string }> }) {
+async function commentsFor(documentId: string) {
+  const rows = await db
+    .select()
+    .from(comments)
+    .where(eq(comments.documentId, documentId))
+    .orderBy(asc(comments.createdAt));
+  return rows.map((c) => ({
+    id: c.id,
+    authorName: c.authorName,
+    authorColor: c.authorColor,
+    body: c.body,
+    resolved: c.resolved,
+    createdAt: c.createdAt.toISOString(),
+  }));
+}
+
+export async function GET(request: Request, ctx: { params: Promise<{ token: string }> }) {
   const { token } = await ctx.params;
   const link = await loadLink(token);
   if (!link) return fail("This link was revoked or never existed.", 404);
 
-  await db
-    .update(shareLinks)
-    .set({ views: sql`${shareLinks.views} + 1` })
-    .where(eq(shareLinks.id, link.id));
+  const url = new URL(request.url);
+  const isSync = url.searchParams.get("sync") === "1";
+  const visitorId = url.searchParams.get("visitorId");
+  const actorKey = visitorId && UUID_RE.test(visitorId) ? `guest:${visitorId}` : null;
+
+  if (!isSync) {
+    await db
+      .update(shareLinks)
+      .set({ views: sql`${shareLinks.views} + 1` })
+      .where(eq(shareLinks.id, link.id));
+  }
 
   if (link.resourceType === "folder") {
     const folderRows = await db.select().from(folders).where(eq(folders.id, link.resourceId)).limit(1);
@@ -60,13 +84,14 @@ export async function GET(_request: Request, ctx: { params: Promise<{ token: str
       link: {
         permission: link.permission,
         resourceType: "folder",
-        views: link.views + 1,
+        views: isSync ? link.views : link.views + 1,
         sharedBy: link.createdByName,
       },
       folder: { id: folder.id, name: folder.name },
       documents: docs.map((doc) => ({
         id: doc.id,
         title: doc.title,
+        content: doc.content,
         revision: doc.revision,
         updatedAt: doc.updatedAt.toISOString(),
         preview: doc.content.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 160),
@@ -78,17 +103,20 @@ export async function GET(_request: Request, ctx: { params: Promise<{ token: str
   const doc = docRows[0];
   if (!doc) return fail("Document no longer exists.", 404);
 
-  const folderRows = doc.folderId
-    ? await db.select().from(folders).where(eq(folders.id, doc.folderId)).limit(1)
-    : [];
-
-  const editors = await editorsFor(doc.id);
+  const [folderRows, editors, thread, likes] = await Promise.all([
+    doc.folderId
+      ? db.select().from(folders).where(eq(folders.id, doc.folderId)).limit(1)
+      : Promise.resolve([]),
+    editorsFor(doc.id),
+    commentsFor(doc.id),
+    getLikeSummary(doc.id, actorKey),
+  ]);
 
   return ok({
     link: {
       permission: link.permission,
       resourceType: "document",
-      views: link.views + 1,
+      views: isSync ? link.views : link.views + 1,
       sharedBy: link.createdByName,
     },
     document: {
@@ -101,27 +129,45 @@ export async function GET(_request: Request, ctx: { params: Promise<{ token: str
     },
     folderName: folderRows[0]?.name ?? null,
     editors,
+    comments: thread,
+    likeCount: likes.likeCount,
+    liked: likes.liked,
   });
 }
 
-/** Edit through a share link that grants "can edit". */
+/** Edit through a share link that grants "can edit" (supports document links and docs inside editable folder links). */
 export async function PATCH(request: Request, ctx: { params: Promise<{ token: string }> }) {
   const { token } = await ctx.params;
   const link = await loadLink(token);
   if (!link) return fail("This link was revoked or never existed.", 404);
   if (link.permission !== "edit") return fail("This link is view-only.", 403);
-  if (link.resourceType !== "document") return fail("Folders cannot be edited through a link.", 400);
 
   const body = (await request.json().catch(() => ({}))) as {
+    documentId?: unknown;
     title?: unknown;
     content?: unknown;
+    guestId?: unknown;
     guestName?: unknown;
     baseRevision?: unknown;
   };
 
-  const docRows = await db.select().from(documents).where(eq(documents.id, link.resourceId)).limit(1);
+  let targetDocId = link.resourceId;
+  if (link.resourceType === "folder") {
+    if (typeof body.documentId !== "string" || !UUID_RE.test(body.documentId)) {
+      return fail("documentId is required to edit inside a shared folder.", 400);
+    }
+    targetDocId = body.documentId;
+  }
+
+  const docRows = await db.select().from(documents).where(eq(documents.id, targetDocId)).limit(1);
   const doc = docRows[0];
   if (!doc) return fail("Document no longer exists.", 404);
+  if (link.resourceType === "folder" && doc.folderId !== link.resourceId) {
+    return fail("Document is not in this shared folder.", 403);
+  }
+
+  const guestId =
+    typeof body.guestId === "string" && UUID_RE.test(body.guestId) ? body.guestId : null;
 
   const patch: Partial<typeof documents.$inferInsert> = { updatedAt: new Date() };
   let changed = false;
@@ -143,7 +189,7 @@ export async function PATCH(request: Request, ctx: { params: Promise<{ token: st
 
   if (changed) {
     patch.revision = doc.revision + 1;
-    patch.updatedById = doc.ownerId;
+    patch.updatedById = guestId ?? doc.ownerId;
   }
 
   const updated = await db.update(documents).set(patch).where(eq(documents.id, doc.id)).returning();
@@ -166,7 +212,7 @@ export async function PATCH(request: Request, ctx: { params: Promise<{ token: st
         documentId: doc.id,
         title: next.title,
         content: next.content,
-        authorId: doc.ownerId,
+        authorId: guestId ?? doc.ownerId,
         authorName: `${guestName} (via link)`,
         label: "link-edit",
       });
@@ -185,7 +231,7 @@ export async function PATCH(request: Request, ctx: { params: Promise<{ token: st
   });
 }
 
-/** Presence heartbeat for people editing through a share link. */
+/** Presence heartbeat, like toggle, and guest comments for share-link visitors (works in incognito). */
 export async function POST(request: Request, ctx: { params: Promise<{ token: string }> }) {
   const { token } = await ctx.params;
   const link = await loadLink(token);
@@ -193,6 +239,8 @@ export async function POST(request: Request, ctx: { params: Promise<{ token: str
   if (link.resourceType !== "document") return fail("Nothing to track here.", 400);
 
   const body = (await request.json().catch(() => ({}))) as {
+    action?: unknown;
+    body?: unknown;
     guestId?: unknown;
     guestName?: unknown;
     guestColor?: unknown;
@@ -216,6 +264,61 @@ export async function POST(request: Request, ctx: { params: Promise<{ token: str
       ? body.guestColor
       : "#b4531f";
 
+  if (body.action === "like") {
+    const actorKey = `guest:${guestId}`;
+    const existing = await db
+      .select({ id: documentLikes.id })
+      .from(documentLikes)
+      .where(and(eq(documentLikes.documentId, doc.id), eq(documentLikes.actorKey, actorKey)))
+      .limit(1);
+    if (existing[0]) {
+      await db.delete(documentLikes).where(eq(documentLikes.id, existing[0].id));
+    } else {
+      await db.insert(documentLikes).values({
+        documentId: doc.id,
+        actorKey,
+        actorName: guestName,
+      });
+    }
+    const likes = await getLikeSummary(doc.id, actorKey);
+    return ok({ guestId, ...likes });
+  }
+
+  if (body.action === "comment") {
+    if (link.permission !== "edit") {
+      return fail("Comments are disabled on view-only links.", 403);
+    }
+    const text = typeof body.body === "string" ? body.body.trim().slice(0, 1200) : "";
+    if (!text) return fail("Write something first.", 422);
+
+    const inserted = await db
+      .insert(comments)
+      .values({
+        documentId: doc.id,
+        authorId: guestId,
+        authorName: `${guestName} (guest)`,
+        authorColor: guestColor,
+        body: text,
+      })
+      .returning();
+
+    return ok(
+      {
+        guestId,
+        comment: {
+          id: inserted[0].id,
+          authorName: inserted[0].authorName,
+          authorColor: inserted[0].authorColor,
+          body: inserted[0].body,
+          resolved: inserted[0].resolved,
+          createdAt: inserted[0].createdAt.toISOString(),
+        },
+        comments: await commentsFor(doc.id),
+      },
+      201,
+    );
+  }
+
   await db
     .insert(presence)
     .values({
@@ -231,9 +334,18 @@ export async function POST(request: Request, ctx: { params: Promise<{ token: str
       set: { isTyping: body.isTyping === true, lastSeenAt: new Date(), name: guestName },
     });
 
+  const [editors, thread, likes] = await Promise.all([
+    editorsFor(doc.id),
+    commentsFor(doc.id),
+    getLikeSummary(doc.id, `guest:${guestId}`),
+  ]);
+
   return ok({
     guestId,
-    editors: await editorsFor(doc.id),
+    editors,
+    comments: thread,
+    likeCount: likes.likeCount,
+    liked: likes.liked,
     document: { revision: doc.revision, title: doc.title, updatedAt: doc.updatedAt.toISOString() },
   });
 }

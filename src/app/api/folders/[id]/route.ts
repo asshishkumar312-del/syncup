@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { db } from "@/db";
-import { comments, documents, folders, presence, revisions, shareLinks } from "@/db/schema";
+import { comments, documentLikes, documents, folders, presence, revisions, shareLinks } from "@/db/schema";
 import { fail, isResponse, ok, requireUser } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
@@ -101,6 +101,7 @@ export async function DELETE(_request: Request, ctx: { params: Promise<{ id: str
 
   if (docIds.length > 0) {
     await db.delete(comments).where(inArray(comments.documentId, docIds));
+    await db.delete(documentLikes).where(inArray(documentLikes.documentId, docIds));
     await db.delete(revisions).where(inArray(revisions.documentId, docIds));
     await db.delete(presence).where(inArray(presence.documentId, docIds));
   }

@@ -31,6 +31,8 @@ export type EditorBundle = {
     createdAt: string;
     ownerId: string;
     updatedById: string | null;
+    likeCount?: number;
+    liked?: boolean;
   };
   path: Array<{ id: string; name: string }>;
   shareLinks: ShareLinkItem[];
@@ -89,6 +91,8 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
   const [moveOpen, setMoveOpen] = useState(false);
   const [folderId, setFolderId] = useState<string | null>(bundle.document.folderId);
   const [starred, setStarred] = useState(bundle.document.starred);
+  const [likeCount, setLikeCount] = useState(bundle.document.likeCount ?? 0);
+  const [liked, setLiked] = useState(Boolean(bundle.document.liked));
   const [pulse, setPulse] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
   const [slashMenu, setSlashMenu] = useState<{ top: number; left: number } | null>(null);
@@ -219,6 +223,8 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
     setComments(payload.comments);
     setLinks(payload.shareLinks);
     setRevisions(payload.revisions);
+    if (typeof payload.document.likeCount === "number") setLikeCount(payload.document.likeCount);
+    if (typeof payload.document.liked === "boolean") setLiked(payload.document.liked);
   }, [documentId, applyHtml]);
 
   useEffect(() => {
@@ -394,6 +400,15 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
   }, [save]);
 
   /* ------------------------------------------------------ doc ops */
+  async function toggleLike() {
+    const response = await fetch(`/api/documents/${documentId}/like`, { method: "POST" });
+    if (!response.ok) return;
+    const payload = (await response.json()) as { likeCount: number; liked: boolean };
+    setLikeCount(payload.likeCount);
+    setLiked(payload.liked);
+    await refresh();
+  }
+
   async function patchDoc(body: Record<string, unknown>, message?: string) {
     const response = await fetch(`/api/documents/${documentId}`, {
       method: "PATCH",
@@ -543,6 +558,22 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
 
             <button
               type="button"
+              onClick={() => void toggleLike()}
+              className={cn(
+                "inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-[12px] font-semibold transition-colors",
+                liked
+                  ? "border-danger/35 bg-danger/10 text-danger"
+                  : "border-line bg-surface text-muted hover:text-ink",
+              )}
+              aria-label={liked ? "Unlike document" : "Like document"}
+              title={liked ? "Liked" : "Like document"}
+            >
+              <Icon name="heart" className={cn("h-3.5 w-3.5", liked && "fill-current")} />
+              {likeCount > 0 && <span className="font-mono text-[10.5px]">{likeCount}</span>}
+            </button>
+
+            <button
+              type="button"
               onClick={async () => {
                 const next = !starred;
                 if (await patchDoc({ starred: next }, next ? "Starred." : "Star removed.")) {
@@ -645,6 +676,15 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
                     }}
                   >
                     Export Markdown (.md)
+                  </MenuItem>
+                  <MenuItem
+                    icon="printer"
+                    onClick={() => {
+                      close();
+                      window.print();
+                    }}
+                  >
+                    Print / Save PDF
                   </MenuItem>
                   <MenuItem
                     icon="doc"

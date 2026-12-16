@@ -13,6 +13,24 @@ import { toast } from "@/lib/toast";
 const GUEST_KEY = "syncspace_guest";
 
 type Guest = { id: string; name: string; color: string };
+export type SharedComment = {
+  id: string;
+  authorName: string;
+  authorColor: string;
+  body: string;
+  resolved: boolean;
+  createdAt: string;
+};
+
+function safeUuid(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
+  });
+}
 
 function loadGuest(): Guest {
   try {
@@ -24,17 +42,17 @@ function loadGuest(): Guest {
       }
     }
   } catch {
-    /* fall through */
+    /* storage unavailable in strict private mode — fall back to per-tab in-memory guest */
   }
   const guest: Guest = {
-    id: crypto.randomUUID(),
+    id: safeUuid(),
     name: "Guest editor",
     color: AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)],
   };
   try {
     window.localStorage.setItem(GUEST_KEY, JSON.stringify(guest));
   } catch {
-    /* storage blocked — in-memory identity still works */
+    /* ignore */
   }
   return guest;
 }
@@ -46,6 +64,8 @@ export function SharedDocView({
   views,
   folderName,
   document: doc,
+  initialComments = [],
+  initialLikeCount = 0,
   linkCount,
 }: {
   token: string;
@@ -54,6 +74,8 @@ export function SharedDocView({
   views: number;
   folderName: string | null;
   document: { id: string; title: string; content: string; revision: number; updatedAt: string; createdAt: string };
+  initialComments?: SharedComment[];
+  initialLikeCount?: number;
   linkCount: number;
 }) {
   const editable = permission === "edit";
@@ -70,6 +92,11 @@ export function SharedDocView({
   const [guest, setGuest] = useState<Guest | null>(null);
   const [nameDraft, setNameDraft] = useState("");
   const [editors, setEditors] = useState<Array<{ id: string; name: string; color: string; isTyping: boolean }>>([]);
+  const [comments, setComments] = useState<SharedComment[]>(initialComments);
+  const [commentBody, setCommentBody] = useState("");
+  const [commentBusy, setCommentBusy] = useState(false);
+  const [likeCount, setLikeCount] = useState(initialLikeCount);
+  const [liked, setLiked] = useState(false);
   const [typing, setTyping] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [selectionMenu, setSelectionMenu] = useState<{ top: number; left: number } | null>(null);
@@ -116,6 +143,7 @@ export function SharedDocView({
             title: snapshot.title,
             content: snapshot.content,
             baseRevision: snapshot.revision,
+            guestId: guest?.id,
             guestName: guest?.name ?? "Guest editor",
             snapshot: force,
           }),
@@ -153,21 +181,22 @@ export function SharedDocView({
   }, [dirty, content, title, save, editable]);
 
   useEffect(() => {
-    if (!typing || !editable) return;
+    if (!typing || !editable || !guest) return;
     void fetch(`/api/public/${token}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        guestId: guest?.id,
-        guestName: guest?.name,
-        guestColor: guest?.color,
+        guestId: guest.id,
+        guestName: guest.name,
+        guestColor: guest.color,
         isTyping: true,
       }),
     }).catch(() => {});
-  }, [typing, editable, token, guest?.id, guest?.name, guest?.color]);
+  }, [typing, editable, token, guest]);
 
-  /* presence + remote changes */
+  /* presence + remote changes (waits for guest identity so incognito never spawns a duplicate Ghost row) */
   useEffect(() => {
+    if (!guest) return;
     let alive = true;
     const tick = async () => {
       try {
@@ -175,21 +204,28 @@ export function SharedDocView({
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            guestId: guest?.id,
-            guestName: guest?.name,
-            guestColor: guest?.color,
+            guestId: guest.id,
+            guestName: guest.name,
+            guestColor: guest.color,
             isTyping: state.current.typing,
           }),
         });
         if (!response.ok || !alive) return;
         const payload = (await response.json()) as {
           editors: Array<{ id: string; name: string; color: string; isTyping: boolean }>;
+          comments?: SharedComment[];
+          likeCount?: number;
+          liked?: boolean;
           document: { revision: number };
         };
         setEditors(payload.editors);
+        if (Array.isArray(payload.comments)) setComments(payload.comments);
+        if (typeof payload.likeCount === "number") setLikeCount(payload.likeCount);
+        if (typeof payload.liked === "boolean") setLiked(payload.liked);
+
         if (payload.document.revision > state.current.revision) {
           if (!state.current.dirty) {
-            const full = await fetch(`/api/public/${token}`);
+            const full = await fetch(`/api/public/${token}?sync=1&visitorId=${guest.id}`);
             if (full.ok) {
               const data = (await full.json()) as {
                 document: { content: string; title: string; revision: number; updatedAt: string };
@@ -214,7 +250,7 @@ export function SharedDocView({
       alive = false;
       clearInterval(interval);
     };
-  }, [token, guest?.id, guest?.name, guest?.color, applyHtml]);
+  }, [token, guest, applyHtml]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -253,7 +289,7 @@ export function SharedDocView({
 
   function commitName() {
     const trimmed = nameDraft.trim().slice(0, 40) || "Guest editor";
-    const next: Guest = { id: guest?.id ?? crypto.randomUUID(), name: trimmed, color: guest?.color ?? colorForName(trimmed) };
+    const next: Guest = { id: guest?.id ?? safeUuid(), name: trimmed, color: guest?.color ?? colorForName(trimmed) };
     setGuest(next);
     setNameDraft(trimmed);
     try {
@@ -264,6 +300,53 @@ export function SharedDocView({
     toast.success(`You are now editing as ${trimmed}.`);
   }
 
+  async function toggleLike() {
+    const currentGuest = guest ?? loadGuest();
+    const response = await fetch(`/api/public/${token}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        action: "like",
+        guestId: currentGuest.id,
+        guestName: currentGuest.name,
+      }),
+    });
+    if (!response.ok) return;
+    const payload = (await response.json()) as { likeCount: number; liked: boolean };
+    setLikeCount(payload.likeCount);
+    setLiked(payload.liked);
+  }
+
+  async function addComment() {
+    const text = commentBody.trim();
+    if (!text || !editable) return;
+    const currentGuest = guest ?? loadGuest();
+    setCommentBusy(true);
+    try {
+      const response = await fetch(`/api/public/${token}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          action: "comment",
+          body: text,
+          guestId: currentGuest.id,
+          guestName: currentGuest.name,
+          guestColor: currentGuest.color,
+        }),
+      });
+      if (!response.ok) {
+        toast.danger("Could not post comment.");
+        return;
+      }
+      const payload = (await response.json()) as { comments?: SharedComment[] };
+      if (Array.isArray(payload.comments)) setComments(payload.comments);
+      setCommentBody("");
+      toast.success("Comment posted.");
+    } finally {
+      setCommentBusy(false);
+    }
+  }
+
   const words = wordCount(content);
   const others = editors.filter((editor) => editor.id !== guest?.id);
 
@@ -272,7 +355,7 @@ export function SharedDocView({
       <Toaster />
 
       <header className="sticky top-0 z-30 border-b border-line/80 bg-paper/88 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-4xl flex-wrap items-center gap-3 px-4 py-3 sm:px-6">
+        <div className="mx-auto flex max-w-4xl flex-wrap items-center gap-2.5 px-4 py-3 sm:px-6">
           <span className="flex items-center gap-2">
             <BrandMark size={32} />
             <span className="font-display text-[15px] font-bold tracking-tight text-ink">SyncSpace</span>
@@ -292,6 +375,32 @@ export function SharedDocView({
 
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <ThemeToggle />
+
+            <button
+              type="button"
+              onClick={() => void toggleLike()}
+              className={cn(
+                "inline-flex h-8 items-center gap-1 rounded-xl border px-2.5 text-[12px] font-semibold transition-colors",
+                liked
+                  ? "border-danger/35 bg-danger/10 text-danger"
+                  : "border-line bg-surface text-ink-soft hover:text-ink",
+              )}
+              aria-label={liked ? "Unlike" : "Like"}
+            >
+              <Icon name="heart" className={cn("h-3.5 w-3.5", liked && "fill-current")} />
+              <span className="font-mono text-[10.5px]">{likeCount}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => window.print()}
+              title="Print / Save PDF"
+              aria-label="Print document"
+              className="grid h-8 w-8 place-items-center rounded-xl border border-line bg-surface text-ink-soft transition-colors hover:border-accent/40 hover:text-ink"
+            >
+              <Icon name="printer" className="h-4 w-4" />
+            </button>
+
             {others.length > 0 && (
               <span className="flex items-center gap-1.5 rounded-full border border-line bg-surface px-2 py-1">
                 <AvatarStack people={others} size={20} max={3} />
@@ -340,7 +449,7 @@ export function SharedDocView({
           </div>
         </div>
 
-        {editable && <EditorToolbar onCommand={exec} onLink={() => toast.show("Links can be inserted with ⌘K in a future release.")} />}
+        {editable && <EditorToolbar onCommand={exec} onLink={() => toast.show("Paste a URL or edit links in the main workspace.")} />}
       </header>
 
       {conflict && (
@@ -451,18 +560,92 @@ export function SharedDocView({
           </footer>
         </div>
 
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+        {/* Comments & discussion */}
+        <section className="no-print mt-8 rounded-3xl border border-line bg-surface p-5 shadow-card sm:p-6">
+          <div className="flex items-center justify-between">
+            <h2 className="flex items-center gap-2 font-display text-base font-semibold text-ink">
+              <Icon name="comment" className="h-4 w-4 text-accent" />
+              Comments
+              <span className="rounded-full bg-paper-deep px-2 py-0.5 font-mono text-[10.5px] text-muted">
+                {comments.length}
+              </span>
+            </h2>
+            {!editable && (
+              <span className="font-mono text-[10.5px] text-muted">view-only thread</span>
+            )}
+          </div>
+
+          {editable && (
+            <div className="mt-4 flex items-start gap-2.5">
+              <Avatar name={guest?.name ?? "Guest"} color={guest?.color ?? "#0f766e"} size={28} />
+              <div className="min-w-0 flex-1">
+                <textarea
+                  value={commentBody}
+                  onChange={(e) => setCommentBody(e.target.value)}
+                  rows={2}
+                  maxLength={1200}
+                  placeholder="Leave a comment as a collaborator…"
+                  className="w-full resize-none rounded-xl border border-line bg-paper/70 px-3 py-2 text-[13px] text-ink outline-none transition-colors placeholder:text-muted/70 focus:border-accent focus:bg-surface"
+                />
+                <div className="mt-2 flex justify-end">
+                  <Button
+                    variant="primary"
+                    icon="comment"
+                    disabled={commentBusy || !commentBody.trim()}
+                    onClick={() => void addComment()}
+                  >
+                    {commentBusy && <Spinner />}
+                    Post comment
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {comments.length === 0 ? (
+            <p className="mt-4 rounded-xl border border-dashed border-line bg-paper/50 px-4 py-5 text-center text-[13px] text-muted">
+              No comments yet.
+            </p>
+          ) : (
+            <ul className="mt-4 space-y-2.5">
+              {comments.map((comment) => (
+                <li
+                  key={comment.id}
+                  className={cn(
+                    "rounded-xl border bg-paper/50 p-3",
+                    comment.resolved ? "border-line-soft opacity-65" : "border-line",
+                  )}
+                >
+                  <div className="flex items-center gap-2">
+                    <Avatar name={comment.authorName} color={comment.authorColor} size={22} />
+                    <span className="truncate text-[12.5px] font-semibold text-ink">
+                      {comment.authorName}
+                    </span>
+                    <span className="ml-auto font-mono text-[10px] text-muted">
+                      {relativeTime(comment.createdAt)}
+                    </span>
+                  </div>
+                  <p className={cn("mt-1.5 text-[13px] text-ink-soft", comment.resolved && "line-through")}>
+                    {comment.body}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <div className="no-print mt-5 flex flex-wrap items-center justify-between gap-3">
           <p className="max-w-md text-[12.5px] leading-relaxed text-muted">
             {editable
-              ? "Your cursor is tracked anonymously — the owner sees your name in the version history whenever a snapshot is written."
+              ? "Your cursor is tracked anonymously — works in incognito windows too."
               : "This link is view-only. Ask the owner for a can-edit link if you need to change it."}
           </p>
           <span className="font-mono text-[10.5px] text-muted">
-            {initials(guest?.name ?? "G")} · {linkCount} active link{linkCount === 1 ? "" : "s"} in this
-            workspace
+            {initials(guest?.name ?? "G")} · {linkCount} active link{linkCount === 1 ? "" : "s"}
           </span>
         </div>
       </main>
+
       {editable && selectionMenu && (
         <div
           className="animate-rise fixed z-[75] flex -translate-x-1/2 items-center gap-0.5 rounded-xl border border-shell-line bg-shell p-1 text-shell-ink shadow-lift"

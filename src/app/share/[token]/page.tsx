@@ -1,8 +1,9 @@
-import { desc, eq, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
-import { documents, folders, shareLinks } from "@/db/schema";
+import { comments, documents, folders, shareLinks } from "@/db/schema";
 import { SharedDocView } from "@/components/share/SharedDocView";
 import { SharedFolderView } from "@/components/share/SharedFolderView";
+import { getLikeSummary } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
 
@@ -66,18 +67,17 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
   const doc = docRows[0];
   if (!doc) return <LinkDead reason="The document behind this link was deleted." />;
 
-  const folderRows = doc.folderId
-    ? await db
-        .select()
-        .from(folders)
-        .where(eq(folders.id, doc.folderId))
-        .limit(1)
-    : [];
-
-  const activeShares = await db
-    .select({ id: shareLinks.id })
-    .from(shareLinks)
-    .where(isNull(shareLinks.revokedAt));
+  const [folderRows, activeShares, thread, likes] = await Promise.all([
+    doc.folderId
+      ? db.select().from(folders).where(eq(folders.id, doc.folderId)).limit(1)
+      : Promise.resolve([]),
+    db
+      .select({ id: shareLinks.id })
+      .from(shareLinks)
+      .where(and(eq(shareLinks.createdById, link.createdById), isNull(shareLinks.revokedAt))),
+    db.select().from(comments).where(eq(comments.documentId, doc.id)).orderBy(asc(comments.createdAt)),
+    getLikeSummary(doc.id, null),
+  ]);
 
   return (
     <SharedDocView
@@ -95,6 +95,15 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
         updatedAt: doc.updatedAt.toISOString(),
         createdAt: doc.createdAt.toISOString(),
       }}
+      initialComments={thread.map((c) => ({
+        id: c.id,
+        authorName: c.authorName,
+        authorColor: c.authorColor,
+        body: c.body,
+        resolved: c.resolved,
+        createdAt: c.createdAt.toISOString(),
+      }))}
+      initialLikeCount={likes.likeCount}
       linkCount={activeShares.length}
     />
   );

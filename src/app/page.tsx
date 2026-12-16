@@ -12,16 +12,63 @@ import { readSession } from "@/lib/session";
 export const dynamic = "force-dynamic";
 
 const TICKER = [
+  "username sign-in",
   "nested folders",
-  "rich documents",
+  "slash commands",
+  "live typing sync",
+  "likes & comments",
   "revocable share links",
-  "live presence",
-  "typing indicators",
+  "⌘K command palette",
   "version history",
-  "inline comments",
-  "starred boards",
-  "guest editors",
-  "autosave",
+  "focus mode",
+  "markdown & PDF export",
+  "midnight dark mode",
+];
+
+const FEATURE_CARDS = [
+  {
+    icon: "shield" as const,
+    tag: "accounts + guest mode",
+    title: "Save with @username, or jump in as a guest",
+    body: "Create an account to return to every folder, document, comment, and link from any device—or test instantly in 1 click and claim a username later.",
+  },
+  {
+    icon: "bolt" as const,
+    tag: "live typing",
+    title: "450ms autosave & animated typing presence",
+    body: "Changes land smoothly in Postgres with 1-second sync, live bouncing typing dots, and automatic conflict protection when two people edit at once.",
+  },
+  {
+    icon: "checklist" as const,
+    tag: "smart editor",
+    title: "Slash commands, Markdown & live checklists",
+    body: "Type / for blocks, # or - or [] for instant formatting, highlight text for a floating toolbar, and click checkboxes directly on the page.",
+  },
+  {
+    icon: "heart" as const,
+    tag: "incognito ready",
+    title: "Guest comments, likes & zero-login links",
+    body: "Open any share link even in strict incognito mode. Collaborators can read, edit, comment, and react with likes without creating an account.",
+  },
+  {
+    icon: "search" as const,
+    tag: "keyboard first",
+    title: "⌘K Command Palette & starter templates",
+    body: "Jump between documents and folders in milliseconds with ⌘K, or start fast with built-in Meeting Notes, Product Spec, and Runbook templates.",
+  },
+  {
+    icon: "printer" as const,
+    tag: "portable & calm",
+    title: "Focus mode, Midnight Studio & PDF / .md",
+    body: "Collapse all chrome for distraction-free writing, flip between Warm Paper and Midnight Dark, or export cleanly to Markdown or print-ready PDF.",
+  },
+];
+
+const USE_CASES = [
+  { label: "Product specs", detail: "Draft RFCs with inline comments, checklists & rev history" },
+  { label: "Client handoffs", detail: "Send one revocable link — no client sign-ups required" },
+  { label: "Meeting notes", detail: "Start from a template and track action items live" },
+  { label: "Team runbooks", detail: "Nest folders cleanly with code blocks & ⌘K jump" },
 ];
 
 const PRINCIPLES = [
@@ -64,9 +111,9 @@ export default async function LandingPage() {
           <nav className="ml-4 hidden items-center gap-1 md:flex">
             {[
               { href: "#workspace", label: "Workspace" },
+              { href: "#features", label: "Features" },
               { href: "#how", label: "How sync works" },
               { href: "#links", label: "Share links" },
-              { href: "#principles", label: "Principles" },
             ].map((item) => (
               <a
                 key={item.href}
@@ -94,7 +141,7 @@ export default async function LandingPage() {
                   href="#join"
                   className="hidden rounded-xl px-3 py-2 text-sm font-semibold text-ink-soft transition-colors hover:bg-paper-deep hover:text-ink sm:block"
                 >
-                  What is this?
+                  Sign in
                 </a>
                 <a
                   href="#join"
@@ -102,7 +149,7 @@ export default async function LandingPage() {
                 >
                   <Icon name="bolt" className="h-4 w-4" />
                   <span className="sm:hidden">Start</span>
-                  <span className="hidden sm:inline">Enter workspace</span>
+                  <span className="hidden sm:inline">Get started</span>
                 </a>
               </>
             )}
@@ -142,8 +189,8 @@ export default async function LandingPage() {
             </div>
             <dl className="mt-8 grid max-w-lg grid-cols-3 gap-4 border-t border-line pt-5">
               {[
-                { k: "0", v: "logins to share" },
-                { k: "1s", v: "presence refresh" },
+                { k: "0", v: "friction to share" },
+                { k: "1s", v: "live typing sync" },
                 { k: "∞", v: "nested folders" },
               ].map((stat) => (
                 <div key={stat.v}>
@@ -312,6 +359,58 @@ export default async function LandingPage() {
         </div>
       </section>
 
+      {/* ----------------------------------------------------------- features */}
+      <section id="features" className="mx-auto max-w-6xl scroll-mt-20 px-4 pb-20 sm:px-5">
+        <div className="flex flex-wrap items-end justify-between gap-4 border-t border-line pt-16">
+          <div>
+            <p className="font-mono text-[11.5px] uppercase tracking-[0.16em] text-accent-deep">
+              built for real teams
+            </p>
+            <h2 className="mt-2.5 font-display text-[clamp(1.75rem,3.4vw,2.5rem)] font-bold leading-[1.08] tracking-tight text-ink">
+              Everything you expect from a modern doc studio.
+            </h2>
+          </div>
+          <a
+            href="#join"
+            className="inline-flex items-center gap-2 rounded-xl border border-line bg-surface px-3.5 py-2 text-xs font-semibold text-ink transition-colors hover:border-accent/40 hover:text-accent-deep sm:text-sm"
+          >
+            <Icon name="sparkle" className="h-4 w-4 text-accent" />
+            Create free account
+          </a>
+        </div>
+
+        <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {FEATURE_CARDS.map((card) => (
+            <div
+              key={card.title}
+              className="group rounded-3xl border border-line bg-surface p-6 shadow-card transition-all duration-200 hover:-translate-y-0.5 hover:border-accent/35 hover:shadow-lift"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <span className="grid h-10 w-10 place-items-center rounded-2xl border border-accent/20 bg-accent-soft text-accent-deep transition-transform group-hover:scale-105">
+                  <Icon name={card.icon} className="h-5 w-5" />
+                </span>
+                <span className="rounded-full bg-paper-deep px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-muted">
+                  {card.tag}
+                </span>
+              </div>
+              <h3 className="mt-4 font-display text-[17px] font-bold leading-snug tracking-tight text-ink">
+                {card.title}
+              </h3>
+              <p className="mt-2 text-[13.5px] leading-relaxed text-muted">{card.body}</p>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-6 grid gap-3 rounded-3xl border border-line bg-surface/80 p-5 shadow-card sm:grid-cols-2 lg:grid-cols-4">
+          {USE_CASES.map((item) => (
+            <div key={item.label} className="rounded-2xl border border-line-soft bg-paper/70 p-3.5">
+              <p className="font-display text-[14px] font-bold text-ink">{item.label}</p>
+              <p className="mt-1 text-[12.5px] leading-snug text-muted">{item.detail}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
       {/* ----------------------------------------------------------- how */}
       <section id="how" className="scroll-mt-20 border-y border-line bg-surface">
         <div className="mx-auto max-w-6xl px-5 py-20">
@@ -388,12 +487,12 @@ export default async function LandingPage() {
               one name away.
             </h2>
             <p className="mt-4 max-w-md text-[15px] leading-relaxed text-shell-ink/65">
-              Guest identities are created instantly and seeded with a starter workspace: three
-              folders, three documents and a scratchpad.
+              Sign up with a username to keep your workspace forever, or test immediately with an
+              instant guest sandbox — three folders, three documents and a scratchpad ready to go.
             </p>
           </div>
           <div className="w-full min-w-0 max-w-xl lg:justify-self-end">
-            <JoinForm variant="band" currentUser={user} />
+            <JoinForm variant="band" currentUser={user} defaultMode="login" />
           </div>
         </div>
       </section>

@@ -1,8 +1,8 @@
 import { and, desc, eq, gt, isNull } from "drizzle-orm";
 import { db } from "@/db";
-import { comments, documents, revisions, shareLinks } from "@/db/schema";
+import { comments, documentLikes, documents, presence, revisions, shareLinks } from "@/db/schema";
 import { fail, isResponse, ok, requireUser } from "@/lib/api";
-import { folderPath, getDocument } from "@/lib/queries";
+import { folderPath, getDocument, getLikeSummary } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +16,7 @@ export async function GET(_request: Request, ctx: { params: Promise<{ id: string
   const doc = await getDocument(id);
   if (!doc || doc.ownerId !== auth.id) return fail("Document not found.", 404);
 
-  const [path, links, thread, history] = await Promise.all([
+  const [path, links, thread, history, likes] = await Promise.all([
     folderPath(doc.folderId, auth.id),
     db
       .select()
@@ -36,6 +36,7 @@ export async function GET(_request: Request, ctx: { params: Promise<{ id: string
       .where(eq(revisions.documentId, id))
       .orderBy(desc(revisions.createdAt))
       .limit(30),
+    getLikeSummary(id, `user:${auth.id}`),
   ]);
 
   return ok({
@@ -50,6 +51,8 @@ export async function GET(_request: Request, ctx: { params: Promise<{ id: string
       createdAt: doc.createdAt.toISOString(),
       ownerId: doc.ownerId,
       updatedById: doc.updatedById,
+      likeCount: likes.likeCount,
+      liked: likes.liked,
     },
     path,
     shareLinks: links.map((link) => ({
@@ -172,6 +175,8 @@ export async function DELETE(_request: Request, ctx: { params: Promise<{ id: str
   if (!doc || doc.ownerId !== auth.id) return fail("Document not found.", 404);
 
   await db.delete(comments).where(eq(comments.documentId, id));
+  await db.delete(documentLikes).where(eq(documentLikes.documentId, id));
+  await db.delete(presence).where(eq(presence.documentId, id));
   await db.delete(revisions).where(eq(revisions.documentId, id));
   await db
     .update(shareLinks)

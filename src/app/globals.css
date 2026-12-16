@@ -483,6 +483,21 @@ html.dark ::selection {
 
 input[type="text"],
 input[type="search"],
+input[type="password"],
 textarea {
   font-family: inherit;
+}
+
+@media print {
+  header,
+  aside,
+  footer,
+  .no-print {
+    display: none !important;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #121716 !important;
+  }
 }

@@ -296,6 +296,12 @@ export function DashboardView({ view, initialQuery }: { view: View; initialQuery
                           )}
                           <span>rev {doc.revision}</span>
                           <span>{doc.words} words</span>
+                          {doc.likeCount > 0 && (
+                            <span className="inline-flex items-center gap-1 text-danger">
+                              <Icon name="heart" className="h-2.5 w-2.5 fill-current" />
+                              {doc.likeCount}
+                            </span>
+                          )}
                           <span>edited {relativeTime(doc.updatedAt)}</span>
                         </span>
                       </span>

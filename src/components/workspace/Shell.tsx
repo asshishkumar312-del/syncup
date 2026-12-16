@@ -55,6 +55,11 @@ export function Shell({ children }: { children: ReactNode }) {
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState("");
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [claimUser, setClaimUser] = useState("");
+  const [claimPass, setClaimPass] = useState("");
+  const [claimBusy, setClaimBusy] = useState(false);
+  const [claimError, setClaimError] = useState<string | null>(null);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -134,6 +139,45 @@ export function Shell({ children }: { children: ReactNode }) {
     setTemplateId("blank");
     setName(kind === "folder" ? "" : "Untitled document");
     setMobileOpen(false);
+  }
+
+  async function claimAccount() {
+    setClaimError(null);
+    const clean = claimUser.trim().replace(/^@+/, "");
+    if (clean.length < 3) {
+      setClaimError("Username must be at least 3 characters.");
+      return;
+    }
+    if (claimPass.length < 6) {
+      setClaimError("Password must be at least 6 characters.");
+      return;
+    }
+    setClaimBusy(true);
+    try {
+      const response = await fetch("/api/auth/signup", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: data.user.name,
+          username: clean,
+          password: claimPass,
+          color: data.user.color,
+          upgradeGuest: true,
+        }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(payload.error ?? "Could not save account.");
+      toast.success(`Saved as @${clean.toLowerCase()} — sign in anytime!`);
+      setSaveOpen(false);
+      setClaimUser("");
+      setClaimPass("");
+      await refresh();
+      router.refresh();
+    } catch (caught) {
+      setClaimError(caught instanceof Error ? caught.message : "Could not save account.");
+    } finally {
+      setClaimBusy(false);
+    }
   }
 
   async function leave() {
@@ -270,7 +314,9 @@ export function Shell({ children }: { children: ReactNode }) {
           <Avatar name={data.user.name} color={data.user.color} size={30} />
           <div className="min-w-0 flex-1">
             <p className="truncate text-[13px] font-semibold leading-tight">{data.user.name}</p>
-            <p className="truncate font-mono text-[10px] text-shell-ink/45">guest workspace</p>
+            <p className="truncate font-mono text-[10px] text-shell-ink/45">
+              {data.user.username ? `@${data.user.username}` : "guest workspace"}
+            </p>
           </div>
           <Dropdown
             width="w-52"
@@ -305,6 +351,17 @@ export function Shell({ children }: { children: ReactNode }) {
                 >
                   New folder
                 </MenuItem>
+                {data.user.isGuest !== false && (
+                  <MenuItem
+                    icon="shield"
+                    onClick={() => {
+                      close();
+                      setSaveOpen(true);
+                    }}
+                  >
+                    Save account…
+                  </MenuItem>
+                )}
                 <MenuItem
                   icon="logout"
                   tone="danger"
@@ -391,8 +448,19 @@ export function Shell({ children }: { children: ReactNode }) {
 
             <span className="hidden items-center gap-2 rounded-full border border-line bg-surface/80 px-2.5 py-1 font-mono text-[10.5px] text-muted lg:inline-flex">
               <span className="live-dot h-1.5 w-1.5 rounded-full bg-accent" />
-              {data.user.name}
+              {data.user.username ? `@${data.user.username}` : data.user.name}
             </span>
+
+            {data.user.isGuest !== false && (
+              <button
+                type="button"
+                onClick={() => setSaveOpen(true)}
+                className="hidden items-center gap-1.5 rounded-xl border border-accent/35 bg-accent-soft px-2.5 py-1.5 text-[12px] font-semibold text-accent-deep transition-colors hover:bg-accent hover:text-white md:inline-flex"
+              >
+                <Icon name="shield" className="h-3.5 w-3.5" />
+                Save account
+              </button>
+            )}
 
             <ThemeToggle />
 
@@ -509,6 +577,67 @@ export function Shell({ children }: { children: ReactNode }) {
             </button>
           </div>
         </div>
+      </Modal>
+
+      <Modal
+        open={saveOpen}
+        onClose={() => setSaveOpen(false)}
+        title="Save your workspace"
+        subtitle="Claim a username and password so you can log back in from anywhere and keep every folder and document."
+      >
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void claimAccount();
+          }}
+          className="space-y-4"
+        >
+          <TextField
+            autoFocus
+            label="Username"
+            value={claimUser}
+            onChange={(val) => {
+              setClaimUser(val);
+              setClaimError(null);
+            }}
+            placeholder="e.g. ari.salas"
+            maxLength={32}
+          />
+          <label className="block">
+            <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.09em] text-muted">
+              Password
+            </span>
+            <input
+              type="password"
+              value={claimPass}
+              maxLength={100}
+              onChange={(event) => {
+                setClaimPass(event.target.value);
+                setClaimError(null);
+              }}
+              placeholder="At least 6 characters"
+              className="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none transition-colors placeholder:text-muted/70 focus:border-accent focus:ring-2 focus:ring-accent/18"
+            />
+          </label>
+          {claimError && <p className="text-[13px] font-medium text-danger">{claimError}</p>}
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setSaveOpen(false)}
+              className="rounded-xl px-3.5 py-2 text-sm font-semibold text-muted transition-colors hover:bg-paper-deep hover:text-ink"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={claimBusy}
+              className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white transition-all hover:brightness-110 disabled:opacity-50"
+            >
+              {claimBusy && <Spinner />}
+              Save workspace
+            </button>
+          </div>
+        </form>
       </Modal>
 
       {paletteOpen && (

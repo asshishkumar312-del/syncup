@@ -3,7 +3,7 @@ import { and, desc, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { comments, documents, revisions, shareLinks } from "@/db/schema";
 import { EditorView, type EditorBundle } from "@/components/workspace/EditorView";
-import { folderPath } from "@/lib/queries";
+import { folderPath, getLikeSummary } from "@/lib/queries";
 import { readSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +17,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
   const doc = rows[0];
   if (!doc || doc.ownerId !== user.id) notFound();
 
-  const [path, links, thread, history] = await Promise.all([
+  const [path, links, thread, history, likes] = await Promise.all([
     folderPath(doc.folderId, user.id),
     db
       .select()
@@ -31,6 +31,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
       .where(eq(revisions.documentId, id))
       .orderBy(desc(revisions.createdAt))
       .limit(30),
+    getLikeSummary(id, `user:${user.id}`),
   ]);
 
   const bundle: EditorBundle = {
@@ -45,6 +46,8 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
       createdAt: doc.createdAt.toISOString(),
       ownerId: doc.ownerId,
       updatedById: doc.updatedById,
+      likeCount: likes.likeCount,
+      liked: likes.liked,
     },
     path,
     shareLinks: links.map((link) => ({

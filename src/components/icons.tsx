@@ -58,7 +58,11 @@ export type IconName =
   | "moon"
   | "maximize"
   | "minimize"
-  | "download";
+  | "download"
+  | "heart"
+  | "printer"
+  | "user"
+  | "shield";
 
 const PATHS: Record<IconName, ReactNode> = {
   logo: (
@@ -251,6 +255,28 @@ const PATHS: Record<IconName, ReactNode> = {
     <>
       <path d="M12 4.2v10.6M7.8 10.8 12 15l4.2-4.2" />
       <path d="M4.5 18.5h15" />
+    </>
+  ),
+  heart: (
+    <path d="M12 20.2s-7-4.6-8.6-9.1C2.2 7.8 4.4 4.8 7.6 4.8c1.9 0 3.4 1 4.4 2.4 1-1.4 2.5-2.4 4.4-2.4 3.2 0 5.4 3 4.2 6.3-1.6 4.5-8.6 9.1-8.6 9.1z" />
+  ),
+  printer: (
+    <>
+      <path d="M7 8.5V4.5h10v4" />
+      <rect x="4" y="8.5" width="16" height="7" rx="2" />
+      <path d="M7 13.5h10v6H7z" />
+    </>
+  ),
+  user: (
+    <>
+      <circle cx="12" cy="8.5" r="3.7" />
+      <path d="M4.8 19.6c.9-3.6 3.7-5.6 7.2-5.6s6.3 2 7.2 5.6" />
+    </>
+  ),
+  shield: (
+    <>
+      <path d="M12 3.8 19 6.6v5.2c0 4.6-3 8.1-7 9.4-4-1.3-7-4.8-7-9.4V6.6z" />
+      <path d="m9.2 12.2 2 2 3.8-4" />
     </>
   ),
 };

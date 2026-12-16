@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { Icon } from "@/components/icons";
 import { Avatar, Button, Dropdown, EmptyState, IconButton, MenuItem, Spinner } from "@/components/ui";
 import { useWorkspace } from "@/components/workspace/context";
+import { parseTags } from "@/lib/covers";
 import { cn, clockTime, docGlyph, folderIcon, relativeTime } from "@/lib/util";
 import { toast } from "@/lib/toast";
 
@@ -272,7 +273,7 @@ export function DashboardView({ view, initialQuery }: { view: View; initialQuery
                   <li key={doc.id} className="group relative transition-colors hover:bg-paper/65">
                     <Link href={`/app/d/${doc.id}`} className="flex items-start gap-3.5 py-4 pl-4 pr-28 sm:pr-12">
                       <span className="mt-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-line bg-paper font-mono text-[13px] text-accent-deep shadow-[0_1px_1px_rgba(0,0,0,0.03)] transition-colors group-hover:border-accent/30 group-hover:bg-accent-soft/50">
-                        {docGlyph(doc.title)}
+                        {doc.icon ? <span className="text-[18px] leading-none">{doc.icon}</span> : docGlyph(doc.title)}
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="flex items-center gap-2">
@@ -302,6 +303,14 @@ export function DashboardView({ view, initialQuery }: { view: View; initialQuery
                               {doc.likeCount}
                             </span>
                           )}
+                          {parseTags(doc.tags).map((tag) => (
+                            <span
+                              key={tag}
+                              className="rounded-full border border-line bg-paper px-1.5 py-0.5 text-[10px] text-ink-soft"
+                            >
+                              #{tag}
+                            </span>
+                          ))}
                           <span>edited {relativeTime(doc.updatedAt)}</span>
                         </span>
                       </span>

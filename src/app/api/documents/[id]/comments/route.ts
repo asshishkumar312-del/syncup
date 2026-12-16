@@ -37,9 +37,16 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
   const doc = await loadOwnedDocument(id, auth.id);
   if (!doc) return fail("Document not found.", 404);
 
-  const body = (await request.json().catch(() => ({}))) as { body?: unknown };
+  const body = (await request.json().catch(() => ({}))) as {
+    body?: unknown;
+    quote?: unknown;
+  };
   const text = typeof body.body === "string" ? body.body.trim().slice(0, 1200) : "";
   if (!text) return fail("Write something first.", 422);
+  const quote =
+    typeof body.quote === "string" && body.quote.trim()
+      ? body.quote.trim().slice(0, 240)
+      : null;
 
   const inserted = await db
     .insert(comments)
@@ -49,6 +56,7 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
       authorName: auth.name,
       authorColor: auth.color,
       body: text,
+      quote,
     })
     .returning();
 

@@ -45,6 +45,9 @@ export async function GET(_request: Request, ctx: { params: Promise<{ id: string
       title: doc.title,
       content: doc.content,
       folderId: doc.folderId,
+      cover: doc.cover,
+      icon: doc.icon,
+      tags: doc.tags,
       starred: doc.starred,
       revision: doc.revision,
       updatedAt: doc.updatedAt.toISOString(),
@@ -67,6 +70,7 @@ export async function GET(_request: Request, ctx: { params: Promise<{ id: string
       authorName: c.authorName,
       authorColor: c.authorColor,
       body: c.body,
+      quote: c.quote,
       resolved: c.resolved,
       createdAt: c.createdAt.toISOString(),
     })),
@@ -93,6 +97,9 @@ export async function PATCH(request: Request, ctx: { params: Promise<{ id: strin
     content?: unknown;
     starred?: unknown;
     folderId?: unknown;
+    cover?: unknown;
+    icon?: unknown;
+    tags?: unknown;
     baseRevision?: unknown;
     snapshot?: unknown;
   };
@@ -117,6 +124,27 @@ export async function PATCH(request: Request, ctx: { params: Promise<{ id: strin
   if (body.folderId !== undefined) {
     patch.folderId =
       typeof body.folderId === "string" && body.folderId ? body.folderId : null;
+  }
+
+  if (body.cover !== undefined) {
+    patch.cover =
+      typeof body.cover === "string" && body.cover.trim()
+        ? body.cover.trim().slice(0, 48)
+        : null;
+  }
+
+  if (body.icon !== undefined) {
+    patch.icon =
+      typeof body.icon === "string" && body.icon.trim()
+        ? body.icon.trim().slice(0, 16)
+        : null;
+  }
+
+  if (body.tags !== undefined) {
+    patch.tags =
+      typeof body.tags === "string"
+        ? body.tags.trim().slice(0, 200)
+        : "";
   }
 
   const baseRevision = typeof body.baseRevision === "number" ? body.baseRevision : null;
@@ -160,6 +188,9 @@ export async function PATCH(request: Request, ctx: { params: Promise<{ id: strin
       updatedAt: next.updatedAt.toISOString(),
       starred: next.starred,
       folderId: next.folderId,
+      cover: next.cover,
+      icon: next.icon,
+      tags: next.tags,
     },
     conflict,
     savedAt: next.updatedAt.toISOString(),

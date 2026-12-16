@@ -1,8 +1,9 @@
 import { and, asc, desc, eq, gt, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { comments, documentLikes, documents, folders, presence, revisions, shareLinks } from "@/db/schema";
+import { comments, documentLikes, documents, folders, presence, revisions, shareLinks, users } from "@/db/schema";
 import { fail, ok } from "@/lib/api";
 import { getLikeSummary } from "@/lib/queries";
+import { readSession, writeSessionCookie } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -42,6 +43,7 @@ async function commentsFor(documentId: string) {
     authorName: c.authorName,
     authorColor: c.authorColor,
     body: c.body,
+    quote: c.quote,
     resolved: c.resolved,
     createdAt: c.createdAt.toISOString(),
   }));
@@ -123,6 +125,9 @@ export async function GET(request: Request, ctx: { params: Promise<{ token: stri
       id: doc.id,
       title: doc.title,
       content: doc.content,
+      cover: doc.cover,
+      icon: doc.icon,
+      tags: doc.tags,
       revision: doc.revision,
       updatedAt: doc.updatedAt.toISOString(),
       createdAt: doc.createdAt.toISOString(),
@@ -241,6 +246,7 @@ export async function POST(request: Request, ctx: { params: Promise<{ token: str
   const body = (await request.json().catch(() => ({}))) as {
     action?: unknown;
     body?: unknown;
+    quote?: unknown;
     guestId?: unknown;
     guestName?: unknown;
     guestColor?: unknown;
@@ -284,12 +290,70 @@ export async function POST(request: Request, ctx: { params: Promise<{ token: str
     return ok({ guestId, ...likes });
   }
 
+  if (body.action === "clone") {
+    const existingSession = await readSession();
+    const existingUser = existingSession
+      ? await db.select().from(users).where(eq(users.id, existingSession.id)).limit(1)
+      : [];
+
+    let owner = existingUser[0] ?? null;
+    let createdUser = false;
+
+    if (!owner) {
+      const insertedUser = await db
+        .insert(users)
+        .values({ name: guestName, color: guestColor, isGuest: true })
+        .returning();
+      owner = insertedUser[0];
+      createdUser = true;
+      await writeSessionCookie({
+        id: owner.id,
+        name: owner.name,
+        color: owner.color,
+        username: null,
+        isGuest: true,
+      });
+    }
+
+    const clonedTitle = `${doc.title} (copy)`.slice(0, 160);
+    const insertedDoc = await db
+      .insert(documents)
+      .values({
+        title: clonedTitle,
+        content: doc.content,
+        cover: doc.cover,
+        icon: doc.icon,
+        tags: doc.tags,
+        folderId: null,
+        ownerId: owner.id,
+        updatedById: owner.id,
+        updatedAt: new Date(),
+      })
+      .returning();
+
+    const cloned = insertedDoc[0];
+    await db.insert(revisions).values({
+      documentId: cloned.id,
+      title: cloned.title,
+      content: cloned.content,
+      authorId: owner.id,
+      authorName: owner.name,
+      label: "cloned",
+    });
+
+    return ok({ documentId: cloned.id, title: cloned.title, createdUser }, 201);
+  }
+
   if (body.action === "comment") {
     if (link.permission !== "edit") {
       return fail("Comments are disabled on view-only links.", 403);
     }
     const text = typeof body.body === "string" ? body.body.trim().slice(0, 1200) : "";
     if (!text) return fail("Write something first.", 422);
+    const quote =
+      typeof body.quote === "string" && body.quote.trim()
+        ? body.quote.trim().slice(0, 240)
+        : null;
 
     const inserted = await db
       .insert(comments)
@@ -299,6 +363,7 @@ export async function POST(request: Request, ctx: { params: Promise<{ token: str
         authorName: `${guestName} (guest)`,
         authorColor: guestColor,
         body: text,
+        quote,
       })
       .returning();
 
@@ -310,6 +375,7 @@ export async function POST(request: Request, ctx: { params: Promise<{ token: str
           authorName: inserted[0].authorName,
           authorColor: inserted[0].authorColor,
           body: inserted[0].body,
+          quote: inserted[0].quote,
           resolved: inserted[0].resolved,
           createdAt: inserted[0].createdAt.toISOString(),
         },

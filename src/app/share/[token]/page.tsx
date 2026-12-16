@@ -91,6 +91,9 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
         id: doc.id,
         title: doc.title,
         content: doc.content,
+        cover: doc.cover,
+        icon: doc.icon,
+        tags: doc.tags,
         revision: doc.revision,
         updatedAt: doc.updatedAt.toISOString(),
         createdAt: doc.createdAt.toISOString(),
@@ -100,6 +103,7 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
         authorName: c.authorName,
         authorColor: c.authorColor,
         body: c.body,
+        quote: c.quote,
         resolved: c.resolved,
         createdAt: c.createdAt.toISOString(),
       }))}

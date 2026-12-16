@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Icon } from "@/components/icons";
 import { Avatar, Button, EmptyState, Spinner } from "@/components/ui";
+import { diffHtmlLines } from "@/lib/covers";
 import { cn, relativeTime } from "@/lib/util";
 import { toast } from "@/lib/toast";
 
@@ -27,6 +28,7 @@ export type CommentItem = {
   authorName: string;
   authorColor: string;
   body: string;
+  quote?: string | null;
   resolved: boolean;
   createdAt: string;
 };
@@ -228,14 +230,17 @@ export function SharePanel({
 export function HistoryPanel({
   documentId,
   revisions,
+  currentContent,
   onRestored,
 }: {
   documentId: string;
   revisions: RevisionItem[];
+  currentContent?: string;
   onRestored: (payload: { content: string; title: string; revision: number }) => Promise<void>;
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ title: string; content: string } | null>(null);
+  const [viewMode, setViewMode] = useState<"diff" | "snapshot">("diff");
   const [busy, setBusy] = useState(false);
 
   async function load(revisionId: string) {
@@ -337,10 +342,73 @@ export function HistoryPanel({
                 {busy && !preview && <Spinner className="h-3.5 w-3.5 text-accent" />}
                 {preview && (
                   <>
-                    <div
-                      className="doc-body max-h-56 overflow-y-auto rounded-lg border border-line bg-surface px-3 py-2.5 text-[12.5px]"
-                      dangerouslySetInnerHTML={{ __html: preview.content }}
-                    />
+                    {currentContent !== undefined && (
+                      <div className="mb-2 flex items-center gap-1 rounded-lg border border-line bg-surface p-0.5 text-[11px] font-semibold">
+                        <button
+                          type="button"
+                          onClick={() => setViewMode("diff")}
+                          className={cn(
+                            "flex-1 rounded-md px-2 py-1 transition-colors",
+                            viewMode === "diff"
+                              ? "bg-accent text-white"
+                              : "text-muted hover:text-ink",
+                          )}
+                        >
+                          Diff vs now
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setViewMode("snapshot")}
+                          className={cn(
+                            "flex-1 rounded-md px-2 py-1 transition-colors",
+                            viewMode === "snapshot"
+                              ? "bg-accent text-white"
+                              : "text-muted hover:text-ink",
+                          )}
+                        >
+                          Snapshot
+                        </button>
+                      </div>
+                    )}
+
+                    {viewMode === "diff" && currentContent !== undefined ? (
+                      <div className="max-h-56 space-y-1 overflow-y-auto rounded-lg border border-line bg-surface px-2.5 py-2 font-mono text-[11px] leading-relaxed">
+                        {(() => {
+                          const lines = diffHtmlLines(preview.content, currentContent);
+                          const hasChanges = lines.some((line) => line.type !== "same");
+                          if (!hasChanges) {
+                            return (
+                              <p className="py-2 text-center font-sans text-[12px] text-muted">
+                                Matches current document content.
+                              </p>
+                            );
+                          }
+                          return lines.map((line, lineIdx) => (
+                            <div
+                              key={`${line.type}-${lineIdx}`}
+                              className={cn(
+                                "rounded px-1.5 py-0.5 break-words",
+                                line.type === "added" &&
+                                  "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300",
+                                line.type === "removed" &&
+                                  "bg-rose-500/12 text-rose-700 line-through dark:text-rose-300",
+                                line.type === "same" && "text-muted",
+                              )}
+                            >
+                              <span className="mr-1.5 select-none font-bold opacity-75">
+                                {line.type === "added" ? "+" : line.type === "removed" ? "−" : "·"}
+                              </span>
+                              {line.text}
+                            </div>
+                          ));
+                        })()}
+                      </div>
+                    ) : (
+                      <div
+                        className="doc-body max-h-56 overflow-y-auto rounded-lg border border-line bg-surface px-3 py-2.5 text-[12.5px]"
+                        dangerouslySetInnerHTML={{ __html: preview.content }}
+                      />
+                    )}
                     <div className="mt-2.5 flex justify-end gap-2">
                       <Button variant="outline" icon="close" onClick={() => setOpenId(null)}>
                         Close
@@ -372,11 +440,15 @@ export function CommentsPanel({
   comments,
   onChanged,
   currentUserName,
+  quoteDraft,
+  onClearQuote,
 }: {
   documentId: string;
   comments: CommentItem[];
   onChanged: () => Promise<void>;
   currentUserName: string;
+  quoteDraft?: string | null;
+  onClearQuote?: () => void;
 }) {
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
@@ -389,13 +461,17 @@ export function CommentsPanel({
       const response = await fetch(`/api/documents/${documentId}/comments`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ body: text }),
+        body: JSON.stringify({
+          body: text,
+          quote: quoteDraft ? quoteDraft.trim().slice(0, 240) : undefined,
+        }),
       });
       if (!response.ok) {
         toast.danger("Comment did not post.");
         return;
       }
       setBody("");
+      onClearQuote?.();
       toast.success("Comment posted.");
       await onChanged();
     } finally {
@@ -424,6 +500,21 @@ export function CommentsPanel({
       <div className="flex items-start gap-2.5">
         <Avatar name={currentUserName} color="#0f766e" size={28} />
         <div className="min-w-0 flex-1">
+          {quoteDraft && (
+            <div className="mb-2 flex items-start gap-2 rounded-lg border-l-2 border-accent bg-accent/10 px-2.5 py-1.5 text-[11.5px] text-ink-soft">
+              <span className="line-clamp-2 flex-1 italic">“{quoteDraft}”</span>
+              {onClearQuote && (
+                <button
+                  type="button"
+                  onClick={onClearQuote}
+                  title="Clear quoted text"
+                  className="shrink-0 rounded p-0.5 text-muted hover:bg-surface hover:text-ink"
+                >
+                  <Icon name="close" className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+          )}
           <textarea
             value={body}
             onChange={(event) => setBody(event.target.value)}
@@ -471,6 +562,11 @@ export function CommentsPanel({
                   {relativeTime(comment.createdAt)}
                 </span>
               </div>
+              {comment.quote && (
+                <blockquote className="mt-2 rounded-r-lg border-l-2 border-accent/60 bg-paper/70 px-2.5 py-1.5 text-[11.5px] italic text-muted">
+                  “{comment.quote}”
+                </blockquote>
+              )}
               <p
                 className={cn(
                   "mt-2 text-[13px] leading-relaxed text-ink-soft",

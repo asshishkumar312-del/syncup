@@ -1,11 +1,13 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BrandMark } from "@/components/BrandMark";
 import { Icon } from "@/components/icons";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Avatar, AvatarStack, Button, Spinner, Toaster } from "@/components/ui";
 import { EditorToolbar } from "@/components/workspace/EditorToolbar";
+import { getCoverPreset, parseTags } from "@/lib/covers";
 import { AVATAR_COLORS, cn, colorForName, initials, relativeTime, wordCount } from "@/lib/util";
 import { getSelectionToolbarRect, handleChecklistClick, tryMarkdownShortcut } from "@/lib/editorHelpers";
 import { toast } from "@/lib/toast";
@@ -18,6 +20,7 @@ export type SharedComment = {
   authorName: string;
   authorColor: string;
   body: string;
+  quote?: string | null;
   resolved: boolean;
   createdAt: string;
 };
@@ -73,13 +76,25 @@ export function SharedDocView({
   sharedBy: string;
   views: number;
   folderName: string | null;
-  document: { id: string; title: string; content: string; revision: number; updatedAt: string; createdAt: string };
+  document: {
+    id: string;
+    title: string;
+    content: string;
+    cover?: string | null;
+    icon?: string | null;
+    tags?: string | null;
+    revision: number;
+    updatedAt: string;
+    createdAt: string;
+  };
   initialComments?: SharedComment[];
   initialLikeCount?: number;
   linkCount: number;
 }) {
+  const router = useRouter();
   const editable = permission === "edit";
   const bodyRef = useRef<HTMLDivElement>(null);
+  const commentsRef = useRef<HTMLElement>(null);
   const pendingHtml = useRef<string | null>(null);
   const [htmlTick, setHtmlTick] = useState(0);
 
@@ -94,7 +109,9 @@ export function SharedDocView({
   const [editors, setEditors] = useState<Array<{ id: string; name: string; color: string; isTyping: boolean }>>([]);
   const [comments, setComments] = useState<SharedComment[]>(initialComments);
   const [commentBody, setCommentBody] = useState("");
+  const [quoteDraft, setQuoteDraft] = useState<string | null>(null);
   const [commentBusy, setCommentBusy] = useState(false);
+  const [cloning, setCloning] = useState(false);
   const [likeCount, setLikeCount] = useState(initialLikeCount);
   const [liked, setLiked] = useState(false);
   const [typing, setTyping] = useState(false);
@@ -329,6 +346,7 @@ export function SharedDocView({
         body: JSON.stringify({
           action: "comment",
           body: text,
+          quote: quoteDraft ? quoteDraft.trim().slice(0, 240) : undefined,
           guestId: currentGuest.id,
           guestName: currentGuest.name,
           guestColor: currentGuest.color,
@@ -341,9 +359,36 @@ export function SharedDocView({
       const payload = (await response.json()) as { comments?: SharedComment[] };
       if (Array.isArray(payload.comments)) setComments(payload.comments);
       setCommentBody("");
+      setQuoteDraft(null);
       toast.success("Comment posted.");
     } finally {
       setCommentBusy(false);
+    }
+  }
+
+  async function cloneToWorkspace() {
+    const currentGuest = guest ?? loadGuest();
+    setCloning(true);
+    try {
+      const response = await fetch(`/api/public/${token}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          action: "clone",
+          guestId: currentGuest.id,
+          guestName: currentGuest.name,
+          guestColor: currentGuest.color,
+        }),
+      });
+      if (!response.ok) {
+        toast.danger("Could not save a copy right now.");
+        return;
+      }
+      const payload = (await response.json()) as { documentId: string };
+      toast.success("Saved a copy to your workspace.");
+      router.push(`/app/d/${payload.documentId}`);
+    } finally {
+      setCloning(false);
     }
   }
 
@@ -400,6 +445,17 @@ export function SharedDocView({
             >
               <Icon name="printer" className="h-4 w-4" />
             </button>
+
+            <Button
+              variant="dark"
+              icon="docPlus"
+              disabled={cloning}
+              onClick={() => void cloneToWorkspace()}
+              className="h-8 rounded-xl px-2.5 py-0 text-[12px]"
+            >
+              {cloning ? <Spinner className="h-3 w-3" /> : null}
+              {cloning ? "Copying…" : "Save a copy"}
+            </Button>
 
             {others.length > 0 && (
               <span className="flex items-center gap-1.5 rounded-full border border-line bg-surface px-2 py-1">
@@ -473,23 +529,49 @@ export function SharedDocView({
           shared document · {views} opens · rev {revision}
         </p>
 
-        {editable ? (
-          <input
-            value={title}
-            onChange={(event) => {
-              setTitle(event.target.value);
-              setDirty(true);
-            }}
-            className="mt-2 w-full bg-transparent font-display text-[clamp(1.7rem,4vw,2.6rem)] font-bold leading-tight tracking-tight text-ink outline-none"
-            aria-label="Document title"
-          />
-        ) : (
-          <h1 className="mt-2 font-display text-[clamp(1.7rem,4vw,2.6rem)] font-bold leading-tight tracking-tight text-ink">
-            {title}
-          </h1>
+        <div className="mt-2 flex items-center gap-3">
+          {doc.icon && <span className="text-[2rem] leading-none">{doc.icon}</span>}
+          {editable ? (
+            <input
+              value={title}
+              onChange={(event) => {
+                setTitle(event.target.value);
+                setDirty(true);
+              }}
+              className="min-w-0 flex-1 bg-transparent font-display text-[clamp(1.7rem,4vw,2.6rem)] font-bold leading-tight tracking-tight text-ink outline-none"
+              aria-label="Document title"
+            />
+          ) : (
+            <h1 className="font-display text-[clamp(1.7rem,4vw,2.6rem)] font-bold leading-tight tracking-tight text-ink">
+              {title}
+            </h1>
+          )}
+        </div>
+
+        {parseTags(doc.tags).length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {parseTags(doc.tags).map((tag) => (
+              <span
+                key={tag}
+                className="rounded-full border border-line bg-surface px-2.5 py-0.5 font-mono text-[10.5px] text-ink-soft"
+              >
+                #{tag}
+              </span>
+            ))}
+          </div>
         )}
 
         <div className="mt-6 overflow-hidden rounded-3xl border border-line bg-surface shadow-lift ring-1 ring-black/[0.025]">
+          {(() => {
+            const preset = getCoverPreset(doc.cover);
+            if (!preset) return null;
+            return (
+              <div
+                className="h-28 w-full border-b border-line/40 sm:h-36"
+                style={{ background: preset.gradient }}
+              />
+            );
+          })()}
           <div className={cn("h-0.5 w-full transition-opacity", editable && (saving || dirty) ? "sync-bar opacity-100" : "bg-transparent opacity-0")} />
           <div
             ref={bodyRef}
@@ -561,7 +643,7 @@ export function SharedDocView({
         </div>
 
         {/* Comments & discussion */}
-        <section className="no-print mt-8 rounded-3xl border border-line bg-surface p-5 shadow-card sm:p-6">
+        <section ref={commentsRef} className="no-print mt-8 rounded-3xl border border-line bg-surface p-5 shadow-card sm:p-6">
           <div className="flex items-center justify-between">
             <h2 className="flex items-center gap-2 font-display text-base font-semibold text-ink">
               <Icon name="comment" className="h-4 w-4 text-accent" />
@@ -579,6 +661,19 @@ export function SharedDocView({
             <div className="mt-4 flex items-start gap-2.5">
               <Avatar name={guest?.name ?? "Guest"} color={guest?.color ?? "#0f766e"} size={28} />
               <div className="min-w-0 flex-1">
+                {quoteDraft && (
+                  <div className="mb-2 flex items-start gap-2 rounded-lg border-l-2 border-accent bg-accent/10 px-2.5 py-1.5 text-[11.5px] text-ink-soft">
+                    <span className="line-clamp-2 flex-1 italic">“{quoteDraft}”</span>
+                    <button
+                      type="button"
+                      onClick={() => setQuoteDraft(null)}
+                      title="Clear quoted text"
+                      className="shrink-0 rounded p-0.5 text-muted hover:bg-surface hover:text-ink"
+                    >
+                      <Icon name="close" className="h-3 w-3" />
+                    </button>
+                  </div>
+                )}
                 <textarea
                   value={commentBody}
                   onChange={(e) => setCommentBody(e.target.value)}
@@ -625,6 +720,11 @@ export function SharedDocView({
                       {relativeTime(comment.createdAt)}
                     </span>
                   </div>
+                  {comment.quote && (
+                    <blockquote className="mt-2 rounded-r-lg border-l-2 border-accent/60 bg-surface px-2.5 py-1.5 text-[11.5px] italic text-muted">
+                      “{comment.quote}”
+                    </blockquote>
+                  )}
                   <p className={cn("mt-1.5 text-[13px] text-ink-soft", comment.resolved && "line-through")}>
                     {comment.body}
                   </p>
@@ -673,6 +773,22 @@ export function SharedDocView({
               <Icon name={btn.icon} className="h-3.5 w-3.5" />
             </button>
           ))}
+          <span className="mx-0.5 h-4 w-px bg-shell-line" />
+          <button
+            type="button"
+            aria-label="Comment on selection"
+            title="Quote & comment"
+            onMouseDown={(event) => {
+              event.preventDefault();
+              const selectedText = window.getSelection()?.toString().trim().slice(0, 240) ?? "";
+              setSelectionMenu(null);
+              if (selectedText) setQuoteDraft(selectedText);
+              commentsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }}
+            className="grid h-7 w-7 place-items-center rounded-lg text-shell-ink/90 transition-colors hover:bg-shell-soft hover:text-accent"
+          >
+            <Icon name="comment" className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
     </div>

@@ -15,6 +15,13 @@ import {
   type ShareLinkItem,
 } from "@/components/workspace/EditorPanels";
 import { useWorkspace } from "@/components/workspace/context";
+import {
+  COVER_PRESETS,
+  DOC_ICONS,
+  getCoverPreset,
+  parseTags,
+  serializeTags,
+} from "@/lib/covers";
 import { cn, htmlToMarkdown, relativeTime, wordCount } from "@/lib/util";
 import { getSelectionToolbarRect, handleChecklistClick, tryMarkdownShortcut } from "@/lib/editorHelpers";
 import { toast } from "@/lib/toast";
@@ -25,6 +32,9 @@ export type EditorBundle = {
     title: string;
     content: string;
     folderId: string | null;
+    cover?: string | null;
+    icon?: string | null;
+    tags?: string | null;
     starred: boolean;
     revision: number;
     updatedAt: string;
@@ -60,6 +70,9 @@ const SLASH_COMMANDS: SlashCmd[] = [
   { id: "ul", label: "Bullet list", hint: "Unordered list", icon: "list", command: "insertUnorderedList" },
   { id: "ol", label: "Numbered list", hint: "Ordered steps", icon: "orderedList", command: "insertOrderedList" },
   { id: "quote", label: "Quote", hint: "Callout blockquote", icon: "quote", command: "formatBlock", value: "<blockquote>" },
+  { id: "callout", label: "Callout card", hint: "Highlighted Craft-style note", icon: "info", command: "callout" },
+  { id: "toggle", label: "Toggle block", hint: "Collapsible details section", icon: "chevronRight", command: "toggle" },
+  { id: "table", label: "Table (3×3)", hint: "Structured grid", icon: "grid", command: "table" },
   { id: "code", label: "Code block", hint: "Monospace snippet", icon: "code", command: "formatBlock", value: "<pre>" },
   { id: "hr", label: "Divider", hint: "Horizontal rule", icon: "divider", command: "insertHorizontalRule" },
 ];
@@ -90,6 +103,12 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
   const [linkDraft, setLinkDraft] = useState("https://");
   const [moveOpen, setMoveOpen] = useState(false);
   const [folderId, setFolderId] = useState<string | null>(bundle.document.folderId);
+  const [cover, setCover] = useState<string | null>(bundle.document.cover ?? null);
+  const [icon, setIcon] = useState<string | null>(bundle.document.icon ?? null);
+  const [tags, setTags] = useState<string[]>(() => parseTags(bundle.document.tags));
+  const [tagInput, setTagInput] = useState("");
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [quoteDraft, setQuoteDraft] = useState<string | null>(null);
   const [starred, setStarred] = useState(bundle.document.starred);
   const [likeCount, setLikeCount] = useState(bundle.document.likeCount ?? 0);
   const [liked, setLiked] = useState(Boolean(bundle.document.liked));
@@ -315,9 +334,74 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
       syncFromDom();
       return;
     }
+    if (command === "callout") {
+      document.execCommand(
+        "insertHTML",
+        false,
+        '<div class="callout"><p><strong>Note:</strong> Highlight key context, decisions, or next steps here.</p></div><p><br></p>',
+      );
+      syncFromDom();
+      return;
+    }
+    if (command === "toggle") {
+      document.execCommand(
+        "insertHTML",
+        false,
+        "<details open><summary>Toggle section</summary><p>Write collapsible details inside this block…</p></details><p><br></p>",
+      );
+      syncFromDom();
+      return;
+    }
+    if (command === "table") {
+      document.execCommand(
+        "insertHTML",
+        false,
+        "<table><thead><tr><th>Column 1</th><th>Column 2</th><th>Column 3</th></tr></thead><tbody><tr><td>Item</td><td>Owner</td><td>Status</td></tr><tr><td>Launch brief</td><td>Team</td><td>Ready</td></tr></tbody></table><p><br></p>",
+      );
+      syncFromDom();
+      return;
+    }
     document.execCommand("styleWithCSS", false, "false");
     document.execCommand(command, false, value);
     syncFromDom();
+  }
+
+  async function updateMeta(patch: {
+    cover?: string | null;
+    icon?: string | null;
+    tags?: string | null;
+  }) {
+    if (patch.cover !== undefined) setCover(patch.cover);
+    if (patch.icon !== undefined) setIcon(patch.icon);
+    const response = await fetch(`/api/documents/${documentId}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+    if (response.ok) {
+      await refresh();
+    } else {
+      toast.danger("Could not save page styling.");
+    }
+  }
+
+  function addTag(raw: string) {
+    const clean = raw.trim().replace(/^#+/, "").slice(0, 24);
+    if (!clean) return;
+    if (tags.includes(clean)) {
+      setTagInput("");
+      return;
+    }
+    const next = [...tags, clean].slice(0, 8);
+    setTags(next);
+    setTagInput("");
+    void updateMeta({ tags: serializeTags(next) });
+  }
+
+  function removeTag(tag: string) {
+    const next = tags.filter((t) => t !== tag);
+    setTags(next);
+    void updateMeta({ tags: serializeTags(next) });
   }
 
   function applySlashCommand(item: SlashCmd) {
@@ -696,6 +780,9 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
                         body: JSON.stringify({
                           title: `${state.current.title} (copy)`,
                           folderId,
+                          cover,
+                          icon,
+                          tags: serializeTags(tags),
                           content: state.current.content,
                         }),
                       });
@@ -728,18 +815,28 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
 
         {/* title + meta */}
         <div className="mx-auto max-w-[92rem] px-4 pb-3 pt-2 sm:px-6">
-          <input
-            value={title}
-            onChange={(event) => {
-              setTitle(event.target.value);
-              setDirty(true);
-            }}
-            onBlur={() => dirty && void save(false)}
-            className="w-full bg-transparent font-display text-[clamp(1.6rem,3vw,2.3rem)] font-bold leading-tight tracking-tight text-ink outline-none placeholder:text-muted/50"
-            placeholder="Untitled document"
-            aria-label="Document title"
-          />
-          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10.5px] text-muted">
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setCustomizeOpen((v) => !v)}
+              title="Customize cover, icon & tags"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-line bg-surface text-[18px] transition-colors hover:border-accent/50"
+            >
+              {icon ?? <Icon name="sparkle" className="h-4 w-4 text-muted" />}
+            </button>
+            <input
+              value={title}
+              onChange={(event) => {
+                setTitle(event.target.value);
+                setDirty(true);
+              }}
+              onBlur={() => dirty && void save(false)}
+              className="min-w-0 flex-1 bg-transparent font-display text-[clamp(1.6rem,3vw,2.3rem)] font-bold leading-tight tracking-tight text-ink outline-none placeholder:text-muted/50"
+              placeholder="Untitled document"
+              aria-label="Document title"
+            />
+          </div>
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10.5px] text-muted">
             <span className="inline-flex items-center gap-1">
               <Icon name="folder" className="h-3 w-3" />
               {folderName ?? "root"}
@@ -747,6 +844,29 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
             <span>{words} words</span>
             <span>rev {revision}</span>
             <span>created {relativeTime(bundle.document.createdAt)}</span>
+            {tags.map((tag) => (
+              <span
+                key={tag}
+                className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2 py-0.5 text-[10px] font-medium text-ink-soft"
+              >
+                #{tag}
+                <button
+                  type="button"
+                  onClick={() => removeTag(tag)}
+                  aria-label={`Remove tag ${tag}`}
+                  className="text-muted hover:text-ink"
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+            <button
+              type="button"
+              onClick={() => setCustomizeOpen((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-full border border-dashed border-line px-2 py-0.5 text-[10px] text-muted transition-colors hover:border-accent/50 hover:text-ink"
+            >
+              {customizeOpen ? "Done styling" : "+ Cover & tags"}
+            </button>
             {others.length > 0 && (
               <span className="inline-flex items-center gap-1 text-accent-deep">
                 <span className="live-dot h-1.5 w-1.5 rounded-full bg-accent" />
@@ -754,6 +874,97 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
               </span>
             )}
           </div>
+
+          {customizeOpen && (
+            <div className="animate-fade mt-2.5 space-y-3 rounded-2xl border border-line bg-surface p-3.5 shadow-card">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="w-12 font-mono text-[10px] uppercase tracking-wider text-muted">
+                  Cover
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void updateMeta({ cover: null })}
+                  className={cn(
+                    "rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors",
+                    !cover ? "border-accent bg-accent-soft text-accent-deep" : "border-line text-muted hover:text-ink",
+                  )}
+                >
+                  None
+                </button>
+                {COVER_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => void updateMeta({ cover: preset.id })}
+                    title={preset.label}
+                    className={cn(
+                      "flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-medium transition-all",
+                      cover === preset.id
+                        ? "border-accent ring-2 ring-accent/20 text-ink"
+                        : "border-line text-muted hover:text-ink",
+                    )}
+                  >
+                    <span
+                      className="h-3 w-3 rounded-full border border-black/10"
+                      style={{ background: preset.swatch }}
+                    />
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="w-12 font-mono text-[10px] uppercase tracking-wider text-muted">
+                  Icon
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void updateMeta({ icon: null })}
+                  className={cn(
+                    "rounded-lg border px-2 py-1 text-[11px] font-medium",
+                    !icon ? "border-accent bg-accent-soft text-accent-deep" : "border-line text-muted hover:text-ink",
+                  )}
+                >
+                  None
+                </button>
+                {DOC_ICONS.map((emoji) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    onClick={() => void updateMeta({ icon: emoji })}
+                    className={cn(
+                      "grid h-7 w-7 place-items-center rounded-lg border text-[15px] transition-transform hover:scale-110",
+                      icon === emoji ? "border-accent bg-accent-soft" : "border-line bg-paper/50",
+                    )}
+                  >
+                    {emoji}
+                  </button>
+                ))}
+              </div>
+
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  addTag(tagInput);
+                }}
+                className="flex flex-wrap items-center gap-2"
+              >
+                <span className="w-12 font-mono text-[10px] uppercase tracking-wider text-muted">
+                  Tags
+                </span>
+                <input
+                  value={tagInput}
+                  onChange={(event) => setTagInput(event.target.value)}
+                  placeholder="Add tag (e.g. specs, q4, design)…"
+                  maxLength={24}
+                  className="h-7 min-w-[12rem] rounded-lg border border-line bg-paper px-2.5 text-[12px] text-ink outline-none focus:border-accent"
+                />
+                <Button type="submit" variant="outline" className="h-7 px-2.5 py-0 text-[11.5px]">
+                  Add tag
+                </Button>
+              </form>
+            </div>
+          )}
         </div>
 
         <EditorToolbar onCommand={exec} onLink={openLinkPrompt} />
@@ -834,8 +1045,24 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
         >
           <main className="min-w-0 flex-1">
             <div className="relative overflow-hidden rounded-3xl border border-line bg-surface shadow-lift ring-1 ring-black/[0.025]">
+              {(() => {
+                const preset = getCoverPreset(cover);
+                if (!preset) return null;
+                return (
+                  <div
+                    className="relative h-28 w-full border-b border-line/40 sm:h-36"
+                    style={{ background: preset.gradient }}
+                  >
+                    {icon && (
+                      <div className="absolute -bottom-5 left-6 grid h-12 w-12 place-items-center rounded-2xl border border-line bg-surface text-2xl shadow-card sm:left-14">
+                        {icon}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
               <div className={cn("h-0.5 w-full transition-opacity", saving || dirty ? "sync-bar opacity-100" : "bg-transparent opacity-0")} />
-              <div className="mx-auto max-w-3xl px-5 py-6 sm:px-14 sm:py-12">
+              <div className={cn("mx-auto max-w-3xl px-5 py-6 sm:px-14 sm:py-12", cover && icon && "pt-8 sm:pt-12")}>
               <div
                 ref={bodyRef}
                 className="doc-body"
@@ -988,6 +1215,7 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
                   <HistoryPanel
                     documentId={documentId}
                     revisions={revisions}
+                    currentContent={content}
                     onRestored={async (payload) => {
                       applyHtml(payload.content);
                       setTitle(payload.title);
@@ -1004,6 +1232,8 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
                     documentId={documentId}
                     comments={comments}
                     currentUserName={data.user.name}
+                    quoteDraft={quoteDraft}
+                    onClearQuote={() => setQuoteDraft(null)}
                     onChanged={async () => {
                       const response = await fetch(`/api/documents/${documentId}/comments`);
                       if (response.ok) {
@@ -1145,6 +1375,26 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
             className="grid h-7 w-7 place-items-center rounded-lg text-accent transition-colors hover:bg-shell-soft"
           >
             <Icon name="inlineLink" className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            aria-label="Comment on selection"
+            title="Quote & comment"
+            onMouseDown={(event) => {
+              event.preventDefault();
+              const selectedText = window.getSelection()?.toString().trim().slice(0, 240) ?? "";
+              setSelectionMenu(null);
+              if (selectedText) setQuoteDraft(selectedText);
+              setPanel("comments");
+              if (window.innerWidth < 1280) {
+                setTimeout(() => {
+                  railRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+                }, 60);
+              }
+            }}
+            className="grid h-7 w-7 place-items-center rounded-lg text-shell-ink/90 transition-colors hover:bg-shell-soft hover:text-accent"
+          >
+            <Icon name="comment" className="h-3.5 w-3.5" />
           </button>
         </div>
       )}

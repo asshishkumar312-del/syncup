@@ -11,6 +11,9 @@ export type DocSummary = {
   id: string;
   title: string;
   folderId: string | null;
+  cover: string | null;
+  icon: string | null;
+  tags: string | null;
   starred: boolean;
   revision: number;
   updatedAt: string;
@@ -41,6 +44,9 @@ function serializeDoc(row: DocumentRow, likeCount = 0): DocSummary {
     id: row.id,
     title: row.title,
     folderId: row.folderId,
+    cover: row.cover,
+    icon: row.icon,
+    tags: row.tags,
     starred: row.starred,
     revision: row.revision,
     updatedAt: row.updatedAt.toISOString(),

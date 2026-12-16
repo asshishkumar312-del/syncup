@@ -15,6 +15,9 @@ export async function POST(request: Request) {
     title?: unknown;
     folderId?: unknown;
     content?: unknown;
+    cover?: unknown;
+    icon?: unknown;
+    tags?: unknown;
   };
 
   const folderId =
@@ -34,6 +37,9 @@ export async function POST(request: Request) {
       ? body.title.trim().slice(0, 160)
       : "Untitled document";
   const content = typeof body.content === "string" ? body.content : BLANK;
+  const cover = typeof body.cover === "string" && body.cover.trim() ? body.cover.trim().slice(0, 48) : null;
+  const icon = typeof body.icon === "string" && body.icon.trim() ? body.icon.trim().slice(0, 16) : null;
+  const tags = typeof body.tags === "string" ? body.tags.trim().slice(0, 200) : "";
 
   const inserted = await db
     .insert(documents)
@@ -41,6 +47,9 @@ export async function POST(request: Request) {
       title,
       content,
       folderId,
+      cover,
+      icon,
+      tags,
       ownerId: auth.id,
       updatedById: auth.id,
       updatedAt: new Date(),
@@ -64,6 +73,9 @@ export async function POST(request: Request) {
         id: doc.id,
         title: doc.title,
         folderId: doc.folderId,
+        cover: doc.cover,
+        icon: doc.icon,
+        tags: doc.tags,
         revision: doc.revision,
         updatedAt: doc.updatedAt.toISOString(),
       },

@@ -16,6 +16,7 @@ import {
   TextField,
 } from "@/components/ui";
 import { useWorkspace } from "@/components/workspace/context";
+import { parseTags } from "@/lib/covers";
 import { cn, docGlyph, folderIcon, relativeTime } from "@/lib/util";
 import { toast } from "@/lib/toast";
 
@@ -375,7 +376,7 @@ export function FolderView({ folderId }: { folderId: string }) {
               <li key={doc.id} className="group relative">
                 <Link href={`/app/d/${doc.id}`} className="flex items-start gap-3.5 py-3.5 pl-4 pr-20 transition-colors hover:bg-paper/70 sm:pr-12">
                   <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-line bg-paper font-mono text-[13px] text-accent-deep">
-                    {docGlyph(doc.title)}
+                    {doc.icon ? <span className="text-[17px] leading-none">{doc.icon}</span> : docGlyph(doc.title)}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-2">
@@ -386,6 +387,14 @@ export function FolderView({ folderId }: { folderId: string }) {
                     <span className="mt-1.5 flex flex-wrap items-center gap-2.5 font-mono text-[10.5px] text-muted">
                       <span>rev {doc.revision}</span>
                       <span>{doc.words} words</span>
+                      {parseTags(doc.tags).map((tag) => (
+                        <span
+                          key={tag}
+                          className="rounded-full border border-line bg-paper px-1.5 py-0.5 text-[10px] text-ink-soft"
+                        >
+                          #{tag}
+                        </span>
+                      ))}
                       <span>edited {relativeTime(doc.updatedAt)}</span>
                     </span>
                   </span>

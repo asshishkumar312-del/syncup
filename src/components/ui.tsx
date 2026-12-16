@@ -255,18 +255,28 @@ export function Dropdown({
   trigger,
   children,
   align = "right",
+  direction = "down",
   width = "w-60",
 }: {
   trigger: (props: { open: boolean; toggle: () => void }) => ReactNode;
   children: (close: () => void) => ReactNode;
   align?: "left" | "right";
+  direction?: "down" | "up";
   width?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [autoUp, setAutoUp] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
+    const raf =
+      direction === "down"
+        ? window.requestAnimationFrame(() => {
+            const rect = ref.current?.getBoundingClientRect();
+            setAutoUp(Boolean(rect && rect.bottom + 240 > window.innerHeight && rect.top > 200));
+          })
+        : null;
     const onClick = (event: MouseEvent) => {
       if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false);
     };
@@ -276,10 +286,13 @@ export function Dropdown({
     document.addEventListener("mousedown", onClick);
     document.addEventListener("keydown", onKey);
     return () => {
+      if (raf !== null) window.cancelAnimationFrame(raf);
       document.removeEventListener("mousedown", onClick);
       document.removeEventListener("keydown", onKey);
     };
-  }, [open]);
+  }, [open, direction]);
+
+  const openUp = direction === "up" || autoUp;
 
   return (
     <div className="relative" ref={ref}>
@@ -287,7 +300,8 @@ export function Dropdown({
       {open && (
         <div
           className={cn(
-            "animate-rise absolute z-50 mt-1.5 overflow-hidden rounded-xl border border-line bg-surface p-1 shadow-lift",
+            "animate-rise absolute z-50 overflow-hidden rounded-xl border border-line bg-surface p-1 shadow-lift",
+            openUp ? "bottom-full mb-1.5" : "top-full mt-1.5",
             width,
             align === "right" ? "right-0" : "left-0",
           )}

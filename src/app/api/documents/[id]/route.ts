@@ -107,6 +107,7 @@ export async function PATCH(request: Request, ctx: { params: Promise<{ id: strin
   const patch: Partial<typeof documents.$inferInsert> = { updatedAt: new Date() };
   let contentChanged = false;
   let titleChanged = false;
+  let metaChanged = false;
 
   if (typeof body.title === "string") {
     const title = body.title.trim().slice(0, 160) || "Untitled document";
@@ -127,30 +128,36 @@ export async function PATCH(request: Request, ctx: { params: Promise<{ id: strin
   }
 
   if (body.cover !== undefined) {
-    patch.cover =
+    const nextCover =
       typeof body.cover === "string" && body.cover.trim()
         ? body.cover.trim().slice(0, 48)
         : null;
+    if (nextCover !== doc.cover) metaChanged = true;
+    patch.cover = nextCover;
   }
 
   if (body.icon !== undefined) {
-    patch.icon =
+    const nextIcon =
       typeof body.icon === "string" && body.icon.trim()
         ? body.icon.trim().slice(0, 16)
         : null;
+    if (nextIcon !== doc.icon) metaChanged = true;
+    patch.icon = nextIcon;
   }
 
   if (body.tags !== undefined) {
-    patch.tags =
+    const nextTags =
       typeof body.tags === "string"
         ? body.tags.trim().slice(0, 200)
         : "";
+    if (nextTags !== doc.tags) metaChanged = true;
+    patch.tags = nextTags;
   }
 
   const baseRevision = typeof body.baseRevision === "number" ? body.baseRevision : null;
   const conflict = baseRevision !== null && baseRevision !== doc.revision;
 
-  if (contentChanged || titleChanged) {
+  if (contentChanged || titleChanged || metaChanged) {
     patch.revision = doc.revision + 1;
     patch.updatedById = auth.id;
   }

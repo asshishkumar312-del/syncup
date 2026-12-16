@@ -100,6 +100,9 @@ export function SharedDocView({
 
   const [title, setTitle] = useState(doc.title);
   const [content, setContent] = useState(doc.content);
+  const [cover, setCover] = useState<string | null>(doc.cover ?? null);
+  const [icon, setIcon] = useState<string | null>(doc.icon ?? null);
+  const [tags, setTags] = useState<string | null>(doc.tags ?? null);
   const [revision, setRevision] = useState(doc.revision);
   const [savedAt, setSavedAt] = useState(doc.updatedAt);
   const [dirty, setDirty] = useState(false);
@@ -245,10 +248,21 @@ export function SharedDocView({
             const full = await fetch(`/api/public/${token}?sync=1&visitorId=${guest.id}`);
             if (full.ok) {
               const data = (await full.json()) as {
-                document: { content: string; title: string; revision: number; updatedAt: string };
+                document: {
+                  content: string;
+                  title: string;
+                  cover?: string | null;
+                  icon?: string | null;
+                  tags?: string | null;
+                  revision: number;
+                  updatedAt: string;
+                };
               };
               applyHtml(data.document.content);
               setTitle(data.document.title);
+              setCover(data.document.cover ?? null);
+              setIcon(data.document.icon ?? null);
+              setTags(data.document.tags ?? null);
               setRevision(data.document.revision);
               setSavedAt(data.document.updatedAt);
               setDirty(false);
@@ -296,6 +310,33 @@ export function SharedDocView({
     bodyRef.current?.focus();
     if (command === "task") {
       document.execCommand("insertHTML", false, '<p class="task">☐&nbsp;&nbsp;</p>');
+      syncFromDom();
+      return;
+    }
+    if (command === "callout") {
+      document.execCommand(
+        "insertHTML",
+        false,
+        '<div class="callout"><p><strong>Note:</strong> Highlight key context, decisions, or next steps here.</p></div><p><br></p>',
+      );
+      syncFromDom();
+      return;
+    }
+    if (command === "toggle") {
+      document.execCommand(
+        "insertHTML",
+        false,
+        "<details open><summary>Toggle section</summary><p>Write collapsible details inside this block…</p></details><p><br></p>",
+      );
+      syncFromDom();
+      return;
+    }
+    if (command === "table") {
+      document.execCommand(
+        "insertHTML",
+        false,
+        "<table><thead><tr><th>Column 1</th><th>Column 2</th><th>Column 3</th></tr></thead><tbody><tr><td>Item</td><td>Owner</td><td>Status</td></tr><tr><td>Launch brief</td><td>Team</td><td>Ready</td></tr></tbody></table><p><br></p>",
+      );
       syncFromDom();
       return;
     }
@@ -530,7 +571,7 @@ export function SharedDocView({
         </p>
 
         <div className="mt-2 flex items-center gap-3">
-          {doc.icon && <span className="text-[2rem] leading-none">{doc.icon}</span>}
+          {icon && <span className="text-[2rem] leading-none">{icon}</span>}
           {editable ? (
             <input
               value={title}
@@ -548,9 +589,9 @@ export function SharedDocView({
           )}
         </div>
 
-        {parseTags(doc.tags).length > 0 && (
+        {parseTags(tags).length > 0 && (
           <div className="mt-2 flex flex-wrap gap-1.5">
-            {parseTags(doc.tags).map((tag) => (
+            {parseTags(tags).map((tag) => (
               <span
                 key={tag}
                 className="rounded-full border border-line bg-surface px-2.5 py-0.5 font-mono text-[10.5px] text-ink-soft"
@@ -563,7 +604,7 @@ export function SharedDocView({
 
         <div className="mt-6 overflow-hidden rounded-3xl border border-line bg-surface shadow-lift ring-1 ring-black/[0.025]">
           {(() => {
-            const preset = getCoverPreset(doc.cover);
+            const preset = getCoverPreset(cover);
             if (!preset) return null;
             return (
               <div

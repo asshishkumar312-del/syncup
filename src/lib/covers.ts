@@ -51,20 +51,35 @@ export function getCoverPreset(id: string | null | undefined): CoverPreset | nul
   return COVER_PRESETS.find((c) => c.id === id) ?? null;
 }
 
+export function normalizeTag(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/^#+/, "")
+    .replace(/[^a-z0-9-_ ]/g, "")
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 24);
+}
+
 export function parseTags(raw: string | null | undefined): string[] {
   if (!raw) return [];
-  return raw
-    .split(",")
-    .map((t) => t.trim().toLowerCase())
-    .filter(Boolean)
-    .slice(0, 6);
+  return Array.from(
+    new Set(
+      raw
+        .split(",")
+        .map((t) => normalizeTag(t))
+        .filter(Boolean),
+    ),
+  ).slice(0, 6);
 }
 
 export function serializeTags(list: string[]): string {
   return Array.from(
     new Set(
       list
-        .map((t) => t.trim().toLowerCase().replace(/[^a-z0-9-_ ]/g, ""))
+        .map((t) => normalizeTag(t))
         .filter(Boolean),
     ),
   )

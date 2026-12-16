@@ -19,6 +19,7 @@ import {
   COVER_PRESETS,
   DOC_ICONS,
   getCoverPreset,
+  normalizeTag,
   parseTags,
   serializeTags,
 } from "@/lib/covers";
@@ -236,6 +237,9 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
     const payload = (await response.json()) as EditorBundle;
     applyHtml(payload.document.content);
     setTitle(payload.document.title);
+    setCover(payload.document.cover ?? null);
+    setIcon(payload.document.icon ?? null);
+    setTags(parseTags(payload.document.tags));
     setRevision(payload.document.revision);
     setSavedAt(payload.document.updatedAt);
     setDirty(false);
@@ -379,6 +383,15 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
       body: JSON.stringify(patch),
     });
     if (response.ok) {
+      const payload = (await response.json()) as {
+        document?: { revision?: number; updatedAt?: string };
+      };
+      if (typeof payload.document?.revision === "number") {
+        setRevision(payload.document.revision);
+      }
+      if (payload.document?.updatedAt) {
+        setSavedAt(payload.document.updatedAt);
+      }
       await refresh();
     } else {
       toast.danger("Could not save page styling.");
@@ -386,13 +399,16 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
   }
 
   function addTag(raw: string) {
-    const clean = raw.trim().replace(/^#+/, "").slice(0, 24);
-    if (!clean) return;
-    if (tags.includes(clean)) {
+    const pieces = raw
+      .split(",")
+      .map((part) => normalizeTag(part))
+      .filter(Boolean);
+    if (pieces.length === 0) {
+      if (raw.trim()) toast.show("Tags use letters, numbers, spaces, or dashes.");
       setTagInput("");
       return;
     }
-    const next = [...tags, clean].slice(0, 8);
+    const next = Array.from(new Set([...tags, ...pieces])).slice(0, 6);
     setTags(next);
     setTagInput("");
     void updateMeta({ tags: serializeTags(next) });
@@ -868,103 +884,27 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
               {customizeOpen ? "Done styling" : "+ Cover & tags"}
             </button>
             {others.length > 0 && (
-              <span className="inline-flex items-center gap-1 text-accent-deep">
-                <span className="live-dot h-1.5 w-1.5 rounded-full bg-accent" />
-                {others.map((editor) => editor.name).join(", ")} active
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1.5 font-medium",
+                  others.some((editor) => editor.isTyping) ? "text-ember" : "text-accent-deep",
+                )}
+              >
+                <span
+                  className={cn(
+                    "live-dot h-1.5 w-1.5 rounded-full",
+                    others.some((editor) => editor.isTyping) ? "bg-ember" : "bg-accent",
+                  )}
+                />
+                {others.some((editor) => editor.isTyping)
+                  ? `${others
+                      .filter((editor) => editor.isTyping)
+                      .map((editor) => editor.name)
+                      .join(", ")} typing…`
+                  : `${others.map((editor) => editor.name).join(", ")} active`}
               </span>
             )}
           </div>
-
-          {customizeOpen && (
-            <div className="animate-fade mt-2.5 space-y-3 rounded-2xl border border-line bg-surface p-3.5 shadow-card">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="w-12 font-mono text-[10px] uppercase tracking-wider text-muted">
-                  Cover
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void updateMeta({ cover: null })}
-                  className={cn(
-                    "rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors",
-                    !cover ? "border-accent bg-accent-soft text-accent-deep" : "border-line text-muted hover:text-ink",
-                  )}
-                >
-                  None
-                </button>
-                {COVER_PRESETS.map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => void updateMeta({ cover: preset.id })}
-                    title={preset.label}
-                    className={cn(
-                      "flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-medium transition-all",
-                      cover === preset.id
-                        ? "border-accent ring-2 ring-accent/20 text-ink"
-                        : "border-line text-muted hover:text-ink",
-                    )}
-                  >
-                    <span
-                      className="h-3 w-3 rounded-full border border-black/10"
-                      style={{ background: preset.swatch }}
-                    />
-                    {preset.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="w-12 font-mono text-[10px] uppercase tracking-wider text-muted">
-                  Icon
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void updateMeta({ icon: null })}
-                  className={cn(
-                    "rounded-lg border px-2 py-1 text-[11px] font-medium",
-                    !icon ? "border-accent bg-accent-soft text-accent-deep" : "border-line text-muted hover:text-ink",
-                  )}
-                >
-                  None
-                </button>
-                {DOC_ICONS.map((emoji) => (
-                  <button
-                    key={emoji}
-                    type="button"
-                    onClick={() => void updateMeta({ icon: emoji })}
-                    className={cn(
-                      "grid h-7 w-7 place-items-center rounded-lg border text-[15px] transition-transform hover:scale-110",
-                      icon === emoji ? "border-accent bg-accent-soft" : "border-line bg-paper/50",
-                    )}
-                  >
-                    {emoji}
-                  </button>
-                ))}
-              </div>
-
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  addTag(tagInput);
-                }}
-                className="flex flex-wrap items-center gap-2"
-              >
-                <span className="w-12 font-mono text-[10px] uppercase tracking-wider text-muted">
-                  Tags
-                </span>
-                <input
-                  value={tagInput}
-                  onChange={(event) => setTagInput(event.target.value)}
-                  placeholder="Add tag (e.g. specs, q4, design)…"
-                  maxLength={24}
-                  className="h-7 min-w-[12rem] rounded-lg border border-line bg-paper px-2.5 text-[12px] text-ink outline-none focus:border-accent"
-                />
-                <Button type="submit" variant="outline" className="h-7 px-2.5 py-0 text-[11.5px]">
-                  Add tag
-                </Button>
-              </form>
-            </div>
-          )}
         </div>
 
         <EditorToolbar onCommand={exec} onLink={openLinkPrompt} />
@@ -1044,6 +984,104 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
           )}
         >
           <main className="min-w-0 flex-1">
+            {customizeOpen && (
+              <div className="animate-fade mb-4 space-y-3 rounded-2xl border border-line bg-surface p-4 shadow-card">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="w-12 font-mono text-[10px] uppercase tracking-wider text-muted">
+                    Cover
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void updateMeta({ cover: null })}
+                    className={cn(
+                      "rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors",
+                      !cover ? "border-accent bg-accent-soft text-accent-deep" : "border-line text-muted hover:text-ink",
+                    )}
+                  >
+                    None
+                  </button>
+                  {COVER_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => void updateMeta({ cover: preset.id })}
+                      title={preset.label}
+                      className={cn(
+                        "flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-medium transition-all",
+                        cover === preset.id
+                          ? "border-accent ring-2 ring-accent/20 text-ink"
+                          : "border-line text-muted hover:text-ink",
+                      )}
+                    >
+                      <span
+                        className="h-3 w-3 rounded-full border border-black/10"
+                        style={{ background: preset.swatch }}
+                      />
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="w-12 font-mono text-[10px] uppercase tracking-wider text-muted">
+                    Icon
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void updateMeta({ icon: null })}
+                    className={cn(
+                      "rounded-lg border px-2 py-1 text-[11px] font-medium",
+                      !icon ? "border-accent bg-accent-soft text-accent-deep" : "border-line text-muted hover:text-ink",
+                    )}
+                  >
+                    None
+                  </button>
+                  {DOC_ICONS.map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      onClick={() => void updateMeta({ icon: emoji })}
+                      className={cn(
+                        "grid h-7 w-7 place-items-center rounded-lg border text-[15px] transition-transform hover:scale-110",
+                        icon === emoji ? "border-accent bg-accent-soft" : "border-line bg-paper/50",
+                      )}
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                </div>
+
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    addTag(tagInput);
+                  }}
+                  className="flex flex-wrap items-center gap-2"
+                >
+                  <span className="w-12 font-mono text-[10px] uppercase tracking-wider text-muted">
+                    Tags
+                  </span>
+                  <input
+                    value={tagInput}
+                    onChange={(event) => {
+                      const val = event.target.value;
+                      if (val.endsWith(",")) {
+                        addTag(val.slice(0, -1));
+                      } else {
+                        setTagInput(val);
+                      }
+                    }}
+                    placeholder="Add tag (letters, numbers, spaces or comma)…"
+                    maxLength={24}
+                    className="h-7 min-w-[14rem] flex-1 rounded-lg border border-line bg-paper px-2.5 text-[12px] text-ink outline-none focus:border-accent sm:flex-initial"
+                  />
+                  <Button type="submit" variant="outline" className="h-7 px-2.5 py-0 text-[11.5px]">
+                    Add tag
+                  </Button>
+                </form>
+              </div>
+            )}
+
             <div className="relative overflow-hidden rounded-3xl border border-line bg-surface shadow-lift ring-1 ring-black/[0.025]">
               {(() => {
                 const preset = getCoverPreset(cover);

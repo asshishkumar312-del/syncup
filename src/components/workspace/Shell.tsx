@@ -319,6 +319,7 @@ export function Shell({ children }: { children: ReactNode }) {
             </p>
           </div>
           <Dropdown
+            direction="up"
             width="w-52"
             trigger={({ toggle }) => (
               <button

@@ -34,6 +34,9 @@ const GROUPS: Tool[][] = [
     { icon: "orderedList", label: "Numbered list", command: "insertOrderedList" },
     { icon: "checklist", label: "Task list", command: "task" },
     { icon: "quote", label: "Quote", command: "formatBlock", value: "<blockquote>" },
+    { icon: "info", label: "Callout card", command: "callout" },
+    { icon: "chevronRight", label: "Toggle block", command: "toggle" },
+    { icon: "grid", label: "Table (3×3)", command: "table" },
     { icon: "code", label: "Code block", command: "formatBlock", value: "<pre>" },
   ],
   [
@@ -86,7 +89,7 @@ export function EditorToolbar({
 export function ToolHint({ className }: { className?: string }) {
   return (
     <p className={cn("font-mono text-[10.5px] text-muted", className)}>
-      ⌘B bold · ⌘I italic · ⌘U underline · ⌘S checkpoint save
+      ⌘B bold · ⌘I italic · / block menu · ⌘S checkpoint save
     </p>
   );
 }

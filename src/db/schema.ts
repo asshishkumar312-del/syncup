@@ -104,6 +104,7 @@ export const presence = pgTable(
     name: text("name").notNull(),
     color: text("color").notNull(),
     isTyping: boolean("is_typing").notNull().default(false),
+    cursorOffset: integer("cursor_offset"),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [uniqueIndex("presence_doc_user_idx").on(table.documentId, table.userId)],

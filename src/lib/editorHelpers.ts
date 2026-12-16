@@ -95,3 +95,92 @@ export function getSelectionToolbarRect(el: HTMLElement): { top: number; left: n
   const left = Math.min(Math.max(130, center), window.innerWidth - 130);
   return { top, left };
 }
+
+/** Compute the 0-based character offset of the active selection inside `el`. */
+export function getCaretTextOffset(el: HTMLElement): number | null {
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0 || !el.contains(sel.focusNode)) return null;
+  try {
+    const pre = document.createRange();
+    pre.selectNodeContents(el);
+    pre.setEnd(sel.focusNode!, sel.focusOffset);
+    return pre.toString().length;
+  } catch {
+    return null;
+  }
+}
+
+/** Measure viewport-relative coordinates inside `container` for a remote caret offset inside `textEl`. */
+export function measureCaretPosition(
+  container: HTMLElement,
+  textEl: HTMLElement,
+  offset: number | null | undefined,
+  fallbackIndex = 0,
+): { top: number; left: number } {
+  const containerRect = container.getBoundingClientRect();
+  const textRect = textEl.getBoundingClientRect();
+  const style = window.getComputedStyle(textEl);
+  const padLeft = parseFloat(style.paddingLeft) || 0;
+  const padTop = parseFloat(style.paddingTop) || 0;
+
+  if (typeof offset === "number" && offset >= 0) {
+    const walker = document.createTreeWalker(textEl, NodeFilter.SHOW_TEXT);
+    let node = walker.nextNode() as Text | null;
+    let consumed = 0;
+    let lastNode: Text | null = null;
+
+    while (node) {
+      lastNode = node;
+      const len = node.textContent?.length ?? 0;
+      if (consumed + len >= offset) {
+        const range = document.createRange();
+        range.setStart(node, Math.max(0, Math.min(len, offset - consumed)));
+        range.collapse(true);
+        const rects = range.getClientRects();
+        const rect = rects[0] ?? range.getBoundingClientRect();
+        if (rect && (rect.height > 0 || rect.top > 0 || rect.left > 0)) {
+          return {
+            top: Math.max(4, rect.top - containerRect.top),
+            left: Math.min(
+              Math.max(8, rect.left - containerRect.left),
+              Math.max(24, containerRect.width - 120),
+            ),
+          };
+        }
+        const parentRect = node.parentElement?.getBoundingClientRect();
+        if (parentRect && parentRect.height > 0) {
+          return {
+            top: Math.max(4, parentRect.top - containerRect.top),
+            left: Math.min(
+              Math.max(8, parentRect.left - containerRect.left),
+              Math.max(24, containerRect.width - 120),
+            ),
+          };
+        }
+      }
+      consumed += len;
+      node = walker.nextNode() as Text | null;
+    }
+
+    if (lastNode) {
+      const parentRect = lastNode.parentElement?.getBoundingClientRect();
+      if (parentRect && parentRect.height > 0) {
+        return {
+          top: Math.max(4, parentRect.top - containerRect.top),
+          left: Math.min(
+            Math.max(8, parentRect.right - containerRect.left),
+            Math.max(24, containerRect.width - 120),
+          ),
+        };
+      }
+    }
+  }
+
+  return {
+    top: Math.max(8, textRect.top - containerRect.top + padTop),
+    left: Math.min(
+      Math.max(12, textRect.left - containerRect.left + padLeft + fallbackIndex * 96),
+      Math.max(24, containerRect.width - 120),
+    ),
+  };
+}

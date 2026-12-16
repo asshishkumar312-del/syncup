@@ -29,6 +29,7 @@ async function editorsFor(documentId: string) {
     name: row.name,
     color: row.color,
     isTyping: row.isTyping,
+    cursorOffset: row.cursorOffset,
   }));
 }
 
@@ -251,6 +252,7 @@ export async function POST(request: Request, ctx: { params: Promise<{ token: str
     guestName?: unknown;
     guestColor?: unknown;
     isTyping?: unknown;
+    cursorOffset?: unknown;
   };
 
   const docRows = await db.select().from(documents).where(eq(documents.id, link.resourceId)).limit(1);
@@ -385,6 +387,11 @@ export async function POST(request: Request, ctx: { params: Promise<{ token: str
     );
   }
 
+  const hasOffset = typeof body.cursorOffset === "number" && Number.isFinite(body.cursorOffset);
+  const cursorOffset = hasOffset
+    ? Math.max(0, Math.min(200_000, Math.round(body.cursorOffset as number)))
+    : undefined;
+
   await db
     .insert(presence)
     .values({
@@ -393,11 +400,17 @@ export async function POST(request: Request, ctx: { params: Promise<{ token: str
       name: guestName,
       color: guestColor,
       isTyping: body.isTyping === true,
+      cursorOffset: cursorOffset ?? null,
       lastSeenAt: new Date(),
     })
     .onConflictDoUpdate({
       target: [presence.documentId, presence.userId],
-      set: { isTyping: body.isTyping === true, lastSeenAt: new Date(), name: guestName },
+      set: {
+        isTyping: body.isTyping === true,
+        ...(cursorOffset !== undefined ? { cursorOffset } : {}),
+        lastSeenAt: new Date(),
+        name: guestName,
+      },
     });
 
   const [editors, thread, likes] = await Promise.all([

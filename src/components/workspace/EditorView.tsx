@@ -14,6 +14,11 @@ import {
   type RevisionItem,
   type ShareLinkItem,
 } from "@/components/workspace/EditorPanels";
+import {
+  InThisDocumentCard,
+  LiveCaretsOverlay,
+  type LiveEditor,
+} from "@/components/workspace/LivePresence";
 import { useWorkspace } from "@/components/workspace/context";
 import {
   COVER_PRESETS,
@@ -24,7 +29,13 @@ import {
   serializeTags,
 } from "@/lib/covers";
 import { cn, htmlToMarkdown, relativeTime, wordCount } from "@/lib/util";
-import { getSelectionToolbarRect, handleChecklistClick, tryMarkdownShortcut } from "@/lib/editorHelpers";
+import {
+  getCaretTextOffset,
+  getSelectionToolbarRect,
+  handleChecklistClick,
+  measureCaretPosition,
+  tryMarkdownShortcut,
+} from "@/lib/editorHelpers";
 import { toast } from "@/lib/toast";
 
 export type EditorBundle = {
@@ -51,7 +62,7 @@ export type EditorBundle = {
   revisions: RevisionItem[];
 };
 
-type Editor = { id: string; name: string; color: string; isTyping: boolean };
+type Editor = LiveEditor;
 type Panel = "share" | "history" | "comments" | null;
 
 type SlashCmd = {
@@ -84,6 +95,8 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
   const documentId = bundle.document.id;
 
   const bodyRef = useRef<HTMLDivElement>(null);
+  const paperRef = useRef<HTMLDivElement>(null);
+  const cursorOffsetRef = useRef<number | null>(null);
   const pendingHtml = useRef<string | null>(null);
   const [htmlTick, setHtmlTick] = useState(0);
 
@@ -225,7 +238,10 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
     void fetch(`/api/documents/${documentId}/presence`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ isTyping: true }),
+      body: JSON.stringify({
+        isTyping: true,
+        cursorOffset: cursorOffsetRef.current ?? undefined,
+      }),
     }).catch(() => {});
   }, [typing, documentId]);
 
@@ -258,7 +274,10 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
         const response = await fetch(`/api/documents/${documentId}/presence`, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ isTyping: state.current.typing }),
+          body: JSON.stringify({
+            isTyping: state.current.typing,
+            cursorOffset: cursorOffsetRef.current ?? undefined,
+          }),
         });
         if (!response.ok || !alive) return;
         const payload = (await response.json()) as {
@@ -294,9 +313,17 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
   /* ------------------------------------------------------ editor plumbing */
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const updateLocalCaret = useCallback(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    const offset = getCaretTextOffset(el);
+    if (offset !== null) cursorOffsetRef.current = offset;
+  }, []);
+
   const syncFromDom = useCallback(() => {
     const el = bodyRef.current;
     if (!el) return;
+    updateLocalCaret();
     setContent(el.innerHTML);
     setDirty(true);
     setTyping(true);
@@ -327,7 +354,7 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
     }
     slashTarget.current = null;
     setSlashMenu(null);
-  }, []);
+  }, [updateLocalCaret]);
 
   function exec(command: string, value?: string) {
     const el = bodyRef.current;
@@ -1082,7 +1109,17 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
               </div>
             )}
 
-            <div className="relative overflow-hidden rounded-3xl border border-line bg-surface shadow-lift ring-1 ring-black/[0.025]">
+            <div
+              ref={paperRef}
+              className="relative overflow-hidden rounded-3xl border border-line bg-surface shadow-lift ring-1 ring-black/[0.025]"
+            >
+              <LiveCaretsOverlay
+                containerRef={paperRef}
+                bodyRef={bodyRef}
+                editors={others}
+                content={content}
+                measure={measureCaretPosition}
+              />
               {(() => {
                 const preset = getCoverPreset(cover);
                 if (!preset) return null;
@@ -1118,10 +1155,12 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
                 onClick={(event) => handleChecklistClick(event, syncFromDom)}
                 onMouseUp={() => {
                   const el = bodyRef.current;
+                  updateLocalCaret();
                   if (el) setSelectionMenu(getSelectionToolbarRect(el));
                 }}
                 onKeyUp={() => {
                   const el = bodyRef.current;
+                  updateLocalCaret();
                   if (el) setSelectionMenu(getSelectionToolbarRect(el));
                 }}
                 onKeyDown={(event) => {
@@ -1213,6 +1252,7 @@ export function EditorView({ bundle }: { bundle: EditorBundle }) {
           )}
         >
           <div className="xl:sticky xl:top-[13.5rem] xl:max-h-[calc(100vh-15rem)] xl:overflow-y-auto">
+            <InThisDocumentCard editors={others} selfName={data.user.name} selfColor={data.user.color} />
             <div className="rounded-2xl border border-line bg-surface p-4 shadow-card">
               <div className="flex items-center justify-between">
                 <h2 className="font-display text-[14.5px] font-semibold text-ink">

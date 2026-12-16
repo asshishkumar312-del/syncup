@@ -7,9 +7,20 @@ import { Icon } from "@/components/icons";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Avatar, AvatarStack, Button, Spinner, Toaster } from "@/components/ui";
 import { EditorToolbar } from "@/components/workspace/EditorToolbar";
+import {
+  InThisDocumentCard,
+  LiveCaretsOverlay,
+  type LiveEditor,
+} from "@/components/workspace/LivePresence";
 import { getCoverPreset, parseTags } from "@/lib/covers";
 import { AVATAR_COLORS, cn, colorForName, initials, relativeTime, wordCount } from "@/lib/util";
-import { getSelectionToolbarRect, handleChecklistClick, tryMarkdownShortcut } from "@/lib/editorHelpers";
+import {
+  getCaretTextOffset,
+  getSelectionToolbarRect,
+  handleChecklistClick,
+  measureCaretPosition,
+  tryMarkdownShortcut,
+} from "@/lib/editorHelpers";
 import { toast } from "@/lib/toast";
 
 const GUEST_KEY = "syncspace_guest";
@@ -94,6 +105,8 @@ export function SharedDocView({
   const router = useRouter();
   const editable = permission === "edit";
   const bodyRef = useRef<HTMLDivElement>(null);
+  const paperRef = useRef<HTMLDivElement>(null);
+  const cursorOffsetRef = useRef<number | null>(null);
   const commentsRef = useRef<HTMLElement>(null);
   const pendingHtml = useRef<string | null>(null);
   const [htmlTick, setHtmlTick] = useState(0);
@@ -109,7 +122,7 @@ export function SharedDocView({
   const [saving, setSaving] = useState(false);
   const [guest, setGuest] = useState<Guest | null>(null);
   const [nameDraft, setNameDraft] = useState("");
-  const [editors, setEditors] = useState<Array<{ id: string; name: string; color: string; isTyping: boolean }>>([]);
+  const [editors, setEditors] = useState<LiveEditor[]>([]);
   const [comments, setComments] = useState<SharedComment[]>(initialComments);
   const [commentBody, setCommentBody] = useState("");
   const [quoteDraft, setQuoteDraft] = useState<string | null>(null);
@@ -210,6 +223,7 @@ export function SharedDocView({
         guestName: guest.name,
         guestColor: guest.color,
         isTyping: true,
+        cursorOffset: cursorOffsetRef.current ?? undefined,
       }),
     }).catch(() => {});
   }, [typing, editable, token, guest]);
@@ -228,11 +242,12 @@ export function SharedDocView({
             guestName: guest.name,
             guestColor: guest.color,
             isTyping: state.current.typing,
+            cursorOffset: cursorOffsetRef.current ?? undefined,
           }),
         });
         if (!response.ok || !alive) return;
         const payload = (await response.json()) as {
-          editors: Array<{ id: string; name: string; color: string; isTyping: boolean }>;
+          editors: LiveEditor[];
           comments?: SharedComment[];
           likeCount?: number;
           liked?: boolean;
@@ -296,14 +311,22 @@ export function SharedDocView({
   }, [save]);
 
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const updateLocalCaret = useCallback(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    const offset = getCaretTextOffset(el);
+    if (offset !== null) cursorOffsetRef.current = offset;
+  }, []);
+
   const syncFromDom = useCallback(() => {
     if (!bodyRef.current) return;
+    updateLocalCaret();
     setContent(bodyRef.current.innerHTML);
     setDirty(true);
     setTyping(true);
     if (typingTimer.current) clearTimeout(typingTimer.current);
     typingTimer.current = setTimeout(() => setTyping(false), 1300);
-  }, []);
+  }, [updateLocalCaret]);
 
   function exec(command: string, value?: string) {
     if (!editable) return;
@@ -602,7 +625,17 @@ export function SharedDocView({
           </div>
         )}
 
-        <div className="mt-6 overflow-hidden rounded-3xl border border-line bg-surface shadow-lift ring-1 ring-black/[0.025]">
+        <div
+          ref={paperRef}
+          className="relative mt-6 overflow-hidden rounded-3xl border border-line bg-surface shadow-lift ring-1 ring-black/[0.025]"
+        >
+          <LiveCaretsOverlay
+            containerRef={paperRef}
+            bodyRef={bodyRef}
+            editors={others}
+            content={content}
+            measure={measureCaretPosition}
+          />
           {(() => {
             const preset = getCoverPreset(cover);
             if (!preset) return null;
@@ -635,6 +668,7 @@ export function SharedDocView({
               editable
                 ? () => {
                     const el = bodyRef.current;
+                    updateLocalCaret();
                     if (el) setSelectionMenu(getSelectionToolbarRect(el));
                   }
                 : undefined
@@ -643,6 +677,7 @@ export function SharedDocView({
               editable
                 ? () => {
                     const el = bodyRef.current;
+                    updateLocalCaret();
                     if (el) setSelectionMenu(getSelectionToolbarRect(el));
                   }
                 : undefined
@@ -682,6 +717,16 @@ export function SharedDocView({
             </span>
           </footer>
         </div>
+
+        {others.length > 0 && (
+          <div className="mt-5">
+            <InThisDocumentCard
+              editors={others}
+              selfName={guest?.name ?? "Guest"}
+              selfColor={guest?.color ?? "#0f766e"}
+            />
+          </div>
+        )}
 
         {/* Comments & discussion */}
         <section ref={commentsRef} className="no-print mt-8 rounded-3xl border border-line bg-surface p-5 shadow-card sm:p-6">

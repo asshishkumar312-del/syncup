@@ -26,6 +26,7 @@ async function activeEditors(documentId: string) {
     name: row.name,
     color: row.color,
     isTyping: row.isTyping,
+    cursorOffset: row.cursorOffset,
     lastSeenAt: row.lastSeenAt.toISOString(),
   }));
 }
@@ -58,8 +59,15 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
   const doc = await loadOwnedDocument(id, auth.id);
   if (!doc) return fail("Document not found.", 404);
 
-  const body = (await request.json().catch(() => ({}))) as { isTyping?: unknown };
+  const body = (await request.json().catch(() => ({}))) as {
+    isTyping?: unknown;
+    cursorOffset?: unknown;
+  };
   const isTyping = body.isTyping === true;
+  const hasOffset = typeof body.cursorOffset === "number" && Number.isFinite(body.cursorOffset);
+  const cursorOffset = hasOffset
+    ? Math.max(0, Math.min(200_000, Math.round(body.cursorOffset as number)))
+    : undefined;
 
   await db
     .insert(presence)
@@ -69,11 +77,18 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
       name: auth.name,
       color: auth.color,
       isTyping,
+      cursorOffset: cursorOffset ?? null,
       lastSeenAt: new Date(),
     })
     .onConflictDoUpdate({
       target: [presence.documentId, presence.userId],
-      set: { isTyping, lastSeenAt: new Date(), name: auth.name, color: auth.color },
+      set: {
+        isTyping,
+        ...(cursorOffset !== undefined ? { cursorOffset } : {}),
+        lastSeenAt: new Date(),
+        name: auth.name,
+        color: auth.color,
+      },
     });
 
   const editors = await activeEditors(id);
